@@ -1,0 +1,40 @@
+| District | Delivery Partner Name | Email ID | Password |
+| --- | --- | --- | --- |
+| Chennai | Ravi Kumar | `delivery.chennai@shophunt.in` | `Delivery@123` |
+| Coimbatore | Karthik Subramanian | `delivery.coimbatore@shophunt.in` | `Delivery@123` |
+| Madurai | Muthu Pandian | `delivery.madurai@shophunt.in` | `Delivery@123` |
+| Tiruchirappalli | Senthil Nathan | `delivery.trichy@shophunt.in` | `Delivery@123` |
+| Salem | Prakash Raj | `delivery.salem@shophunt.in` | `Delivery@123` |
+| Thoothukudi (Tuticorin) | Arun Selvam | `delivery.tuticorin@shophunt.in` | `Delivery@123` |
+| Tirunelveli | Bala Murugan | `delivery.tirunelveli@shophunt.in` | `Delivery@123` |
+| Tiruppur | Dinesh Kumar | `delivery.tiruppur@shophunt.in` | `Delivery@123` |
+| Erode | Gowtham Vel | `delivery.erode@shophunt.in` | `Delivery@123` |
+| Vellore | Harish Babu | `delivery.vellore@shophunt.in` | `Delivery@123` |
+| Thanjavur | Ilango Mani | `delivery.thanjavur@shophunt.in` | `Delivery@123` |
+| Dindigul | Jegan Moorthy | `delivery.dindigul@shophunt.in` | `Delivery@123` |
+| Kanyakumari | Kishore Antony | `delivery.kanyakumari@shophunt.in` | `Delivery@123` |
+| Chengalpattu | Lokesh Kannan | `delivery.chengalpattu@shophunt.in` | `Delivery@123` |
+| Kancheepuram | Manoj Prabhu | `delivery.kancheepuram@shophunt.in` | `Delivery@123` |
+| Tiruvallur | Naveen Kumar | `delivery.tiruvallur@shophunt.in` | `Delivery@123` |
+| Cuddalore | Omprakash S | `delivery.cuddalore@shophunt.in` | `Delivery@123` |
+| Villupuram | Pandi Durai | `delivery.villupuram@shophunt.in` | `Delivery@123` |
+| Kallakurichi | Ramesh Babu | `delivery.kallakurichi@shophunt.in` | `Delivery@123` |
+| Ranipet | Saravanan K | `delivery.ranipet@shophunt.in` | `Delivery@123` |
+| Tirupathur | Tamil Arasan | `delivery.tirupathur@shophunt.in` | `Delivery@123` |
+| Tiruvannamalai | Udhaya Kumar | `delivery.tiruvannamalai@shophunt.in` | `Delivery@123` |
+| Krishnagiri | Vigneshwaran R | `delivery.krishnagiri@shophunt.in` | `Delivery@123` |
+| Dharmapuri | Yogesh M | `delivery.dharmapuri@shophunt.in` | `Delivery@123` |
+| Namakkal | Anandakumar P | `delivery.namakkal@shophunt.in` | `Delivery@123` |
+| Karur | Bharathi Raja | `delivery.karur@shophunt.in` | `Delivery@123` |
+| Nilgiris | Chandar Mohan | `delivery.nilgiris@shophunt.in` | `Delivery@123` |
+| Ariyalur | Deva Nathan | `delivery.ariyalur@shophunt.in` | `Delivery@123` |
+| Perambalur | Elango V | `delivery.perambalur@shophunt.in` | `Delivery@123` |
+| Pudukkottai | Feroz Khan | `delivery.pudukkottai@shophunt.in` | `Delivery@123` |
+| Nagapattinam | Ganesh Moorthy | `delivery.nagapattinam@shophunt.in` | `Delivery@123` |
+| Mayiladuthurai | Hariharan S | `delivery.mayiladuthurai@shophunt.in` | `Delivery@123` |
+| Tiruvarur | Imran Ali | `delivery.tiruvarur@shophunt.in` | `Delivery@123` |
+| Ramanathapuram | Jaya Prakash | `delivery.ramanathapuram@shophunt.in` | `Delivery@123` |
+| Sivaganga | Kalai Selvan | `delivery.sivaganga@shophunt.in` | `Delivery@123` |
+| Virudhunagar | Lakshmanan T | `delivery.virudhunagar@shophunt.in` | `Delivery@123` |
+| Theni | Muruganandam S | `delivery.theni@shophunt.in` | `Delivery@123` |
+| Tenkasi | Natarajan K | `delivery.tenkasi@shophunt.in` | `Delivery@123` |

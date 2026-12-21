@@ -1,0 +1,837 @@
+(function () {
+  const h = React.createElement;
+  const { useState, useEffect, useMemo } = React;
+
+  function formatInr(num) {
+    return "₹" + Number(num || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 });
+  }
+
+  function getStatusBadgeClass(status) {
+    const s = String(status || "").toLowerCase();
+    if (s.includes("cancel")) return "sh-status-badge sh-status-cancelled";
+    if (s.includes("delivered")) return "sh-status-badge sh-status-delivered";
+    if (s.includes("out for delivery")) return "sh-status-badge sh-status-ofd";
+    if (s.includes("collected") || s.includes("out")) return "sh-status-badge sh-status-out";
+    if (s.includes("confirmed") || s.includes("processing")) return "sh-status-badge sh-status-confirmed";
+    return "sh-status-badge sh-status-pending";
+  }
+
+  function formatDateTime(isoOrStr) {
+    if (!isoOrStr) return "—";
+    const d = new Date(isoOrStr);
+    if (!isNaN(d.getTime())) {
+      return d.toLocaleString("en-IN", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: true
+      });
+    }
+    return isoOrStr;
+  }
+
+  function DeliveryApp() {
+    const { ShopHuntMark, TruckIcon, CheckCircleIcon, PackageIcon, ClockIcon } = window.AMAZORA_ICONS;
+    const isSupa = Boolean(window.SHOPHUNT_SUPABASE && window.SHOPHUNT_SUPABASE.isConfigured());
+
+    const [deliveryUser, setDeliveryUser] = useState(null);
+    const [email, setEmail] = useState("");
+    const [password, setPassword] = useState("");
+    const [loginError, setLoginError] = useState("");
+
+    const [activeTab, setActiveTab] = useState("orders");
+    const [orders, setOrders] = useState([]);
+    const [orderItemsMap, setOrderItemsMap] = useState({});
+    const [garageUnitsMap, setGarageUnitsMap] = useState({});
+    const [garageTransactions, setGarageTransactions] = useState([]);
+    const [loading, setLoading] = useState(false);
+
+    const [directActionOrderId, setDirectActionOrderId] = useState("");
+    const [directGarageCode, setDirectGarageCode] = useState("");
+    const [directActionType, setDirectActionType] = useState("OUT");
+
+    const [selectedOutIds, setSelectedOutIds] = useState({});
+    const [scanOutInputs, setScanOutInputs] = useState({});
+    const [scanInInputs, setScanInInputs] = useState({});
+    const [verifyInputs, setVerifyInputs] = useState({});
+    const [verifyErrors, setVerifyErrors] = useState({});
+    const [actionErrors, setActionErrors] = useState({});
+    const [toast, setToast] = useState(null);
+
+    function notify(msg, isError = false) {
+      setToast({ msg, isError });
+      setTimeout(() => setToast(null), 4500);
+    }
+
+    function matchesPartnerDistrict(order, partner) {
+      if (!partner || !partner.district) return true;
+      const addr = String(order.shippingTo || "").toLowerCase();
+      const aliases = Array.isArray(partner.aliases) ? partner.aliases : [partner.district.toLowerCase()];
+      if (aliases.some((a) => addr.includes(a.toLowerCase()))) return true;
+      if (partner.pinPrefix && addr.includes(partner.pinPrefix)) return true;
+      return false;
+    }
+
+    async function loadOrders() {
+      if (!isSupa) {
+        notify("Database is not configured!", true);
+        return;
+      }
+      setLoading(true);
+      const [ordRes, oiRes, guRes, txRes] = await Promise.all([
+        window.SHOPHUNT_SUPABASE.fetchAllOrders(),
+        window.SHOPHUNT_SUPABASE.fetchOrderItemsMap(),
+        window.SHOPHUNT_SUPABASE.fetchGarageUnits(),
+        window.SHOPHUNT_SUPABASE.fetchGarageTransactions()
+      ]);
+
+      if (ordRes.ok) setOrders(ordRes.data);
+      else if (ordRes.error) notify("Orders DB Error: " + ordRes.error, true);
+
+      if (oiRes.ok) setOrderItemsMap(oiRes.data || {});
+      if (txRes.ok) setGarageTransactions(txRes.data || []);
+
+      if (guRes.ok) {
+        const uMap = {};
+        (guRes.data || []).forEach((u) => {
+          uMap[u.garage_id] = u;
+        });
+        setGarageUnitsMap(uMap);
+      }
+      setLoading(false);
+    }
+
+    useEffect(() => {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const partnerEmail = params.get("partner");
+        if (partnerEmail && isSupa) {
+          setLoading(true);
+          window.SHOPHUNT_SUPABASE.getDeliveryPartnerByEmail(partnerEmail).then((res) => {
+            setLoading(false);
+            if (res.ok && res.data) {
+              setDeliveryUser(res.data);
+            }
+          });
+        }
+      } catch (e) {}
+    }, []);
+
+    useEffect(() => {
+      if (deliveryUser) {
+        loadOrders();
+      }
+    }, [deliveryUser]);
+
+    // Strictly only this delivery partner's district orders
+    const myDistrictOrders = useMemo(() => {
+      if (!deliveryUser) return [];
+      return orders.filter((o) => matchesPartnerDistrict(o, deliveryUser));
+    }, [orders, deliveryUser]);
+
+    const myDistrictOrderIdSet = useMemo(
+      () => new Set(myDistrictOrders.map((o) => o.id)),
+      [myDistrictOrders]
+    );
+
+    // Strictly only this delivery partner's own IN/OUT transactions (or his district's orders)
+    const myTransactions = useMemo(() => {
+      if (!deliveryUser) return [];
+      return garageTransactions.filter(
+        (tx) =>
+          tx.delivery_boy_id === deliveryUser.id ||
+          tx.delivery_boy_name === deliveryUser.name ||
+          (tx.order_id && myDistrictOrderIdSet.has(tx.order_id))
+      );
+    }, [garageTransactions, deliveryUser, myDistrictOrderIdSet]);
+
+    // Recent deliveries completed by this delivery guy
+    const myRecentDeliveries = useMemo(() => {
+      if (!deliveryUser) return [];
+      return myDistrictOrders.filter(
+        (o) =>
+          o.status === "Delivered" &&
+          (!o.deliveredBy || o.deliveredBy === deliveryUser.name)
+      );
+    }, [myDistrictOrders, deliveryUser]);
+
+    const myInCount = useMemo(
+      () => myTransactions.filter((t) => t.action === "IN").length,
+      [myTransactions]
+    );
+    const myOutCount = useMemo(
+      () => myTransactions.filter((t) => t.action === "OUT").length,
+      [myTransactions]
+    );
+    const myPendingProductCount = useMemo(
+      () =>
+        myDistrictOrders
+          .filter((o) => o.status !== "Delivered" && o.status !== "Cancelled")
+          .reduce((sum, o) => sum + (o.items || []).reduce((s, it) => s + Number(it.qty || 1), 0), 0),
+      [myDistrictOrders]
+    );
+
+    async function handleLogin(e) {
+      e.preventDefault();
+      setLoginError("");
+      if (!isSupa) {
+        setLoginError("Database is not configured.");
+        return;
+      }
+      setLoading(true);
+      const res = await window.SHOPHUNT_SUPABASE.authenticateStaff(email, password);
+      setLoading(false);
+      if (!res.ok || !res.data || res.data.role !== "delivery") {
+        setLoginError("Invalid delivery partner credentials.");
+        return;
+      }
+      setDeliveryUser(res.data);
+    }
+
+    function handleLogout() {
+      setDeliveryUser(null);
+    }
+
+    function setOrderField(orderId, field, value) {
+      setVerifyInputs((prev) => ({
+        ...prev,
+        [orderId]: { ...(prev[orderId] || {}), [field]: value }
+      }));
+      setVerifyErrors((prev) => ({ ...prev, [orderId]: "" }));
+    }
+
+    function toggleSelectOutId(orderId, gid) {
+      setSelectedOutIds((prev) => {
+        const curr = prev[orderId] || [];
+        const next = curr.includes(gid) ? curr.filter((x) => x !== gid) : [...curr, gid];
+        return { ...prev, [orderId]: next };
+      });
+      setActionErrors((prev) => ({ ...prev, [orderId]: "" }));
+    }
+
+    function getOrderAssignedGarageIds(order) {
+      const relItems = orderItemsMap[order.id] || [];
+      const fromItems = relItems.flatMap((ri) => (Array.isArray(ri.garage_ids) ? ri.garage_ids : []));
+      if (fromItems.length > 0) return fromItems;
+      return Object.values(garageUnitsMap)
+        .filter((u) => u.assigned_order_id === order.id)
+        .map((u) => u.garage_id);
+    }
+
+    async function handleConfirmOut(order) {
+      const selected = selectedOutIds[order.id] || [];
+      const scanned = (scanOutInputs[order.id] || "")
+        .split(/[\s,]+/)
+        .map((s) => s.trim().toUpperCase())
+        .filter(Boolean);
+      const combined = Array.from(new Set([...selected, ...scanned]));
+
+      if (combined.length === 0) {
+        setActionErrors((prev) => ({
+          ...prev,
+          [order.id]: "Select or enter the unique Garage ID(s) to confirm OUT."
+        }));
+        return;
+      }
+
+      setLoading(true);
+      const res = await window.SHOPHUNT_SUPABASE.deliveryOutGarageUnits({
+        orderId: order.id,
+        garageIds: combined,
+        deliveryBoy: deliveryUser
+      });
+      setLoading(false);
+
+      if (!res.ok) {
+        setActionErrors((prev) => ({ ...prev, [order.id]: res.error || "OUT failed" }));
+        return;
+      }
+
+      setSelectedOutIds((prev) => ({ ...prev, [order.id]: [] }));
+      setScanOutInputs((prev) => ({ ...prev, [order.id]: "" }));
+      notify(`Marked ${res.count} unit(s) as OUT for Order ${order.id}!`);
+      await loadOrders();
+    }
+
+    async function handleConfirmInReturn(order) {
+      const raw = (scanInInputs[order.id] || "")
+        .split(/[\s,]+/)
+        .map((s) => s.trim().toUpperCase())
+        .filter(Boolean);
+
+      if (raw.length === 0) {
+        setActionErrors((prev) => ({
+          ...prev,
+          [order.id]: "Enter the original unique Garage ID(s) to return to garage."
+        }));
+        return;
+      }
+
+      setLoading(true);
+      const res = await window.SHOPHUNT_SUPABASE.deliveryInGarageUnits({
+        orderId: order.id,
+        garageIds: raw,
+        deliveryBoy: deliveryUser
+      });
+      setLoading(false);
+
+      if (!res.ok) {
+        setActionErrors((prev) => ({ ...prev, [order.id]: res.error || "IN return failed" }));
+        return;
+      }
+
+      setScanInInputs((prev) => ({ ...prev, [order.id]: "" }));
+      notify(`Returned ${res.count} unit(s) to Garage (IN) with original ID(s)!`);
+      await loadOrders();
+    }
+
+    async function handleDirectUniqueCodeSubmit(e) {
+      e.preventDefault();
+      const code = directGarageCode.trim().toUpperCase();
+      if (!code) return;
+
+      const unit = garageUnitsMap[code];
+      if (!unit) {
+        notify(`Unique Garage ID "${code}" not found in database.`, true);
+        return;
+      }
+
+      // District isolation: block acting on another district's assigned order/unit
+      if (unit.assigned_order_id && !myDistrictOrderIdSet.has(unit.assigned_order_id)) {
+        notify(`Access denied: ${code} belongs to another district's order (${unit.assigned_order_id}).`, true);
+        return;
+      }
+      if (directActionType === "IN" && unit.delivery_boy_id && unit.delivery_boy_id !== deliveryUser.id) {
+        notify(`Access denied: ${code} was taken OUT by ${unit.delivery_boy_name || "another delivery partner"}.`, true);
+        return;
+      }
+
+      const targetOrderId = directActionOrderId.trim() || unit.assigned_order_id || "DIRECT";
+
+      setLoading(true);
+      const res =
+        directActionType === "OUT"
+          ? await window.SHOPHUNT_SUPABASE.deliveryOutGarageUnits({
+              orderId: targetOrderId,
+              garageIds: [code],
+              deliveryBoy: deliveryUser
+            })
+          : await window.SHOPHUNT_SUPABASE.deliveryInGarageUnits({
+              orderId: targetOrderId,
+              garageIds: [code],
+              deliveryBoy: deliveryUser
+            });
+      setLoading(false);
+
+      if (!res.ok) {
+        notify(res.error || "Garage transaction failed", true);
+        return;
+      }
+
+      setDirectGarageCode("");
+      setDirectActionOrderId("");
+      notify(`${directActionType} recorded for Unique Code ${code}!`);
+      await loadOrders();
+    }
+
+    async function handleMarkOutForDelivery(order) {
+      setLoading(true);
+      const res = await window.SHOPHUNT_SUPABASE.markOutForDeliveryWithOtp(order.id, deliveryUser);
+      setLoading(false);
+      if (!res.ok) {
+        notify(res.error || "Could not mark Out for Delivery", true);
+        return;
+      }
+      notify(`Order ${order.id} is Out for Delivery! Generated OTP: ${res.otp}`);
+      await loadOrders();
+    }
+
+    async function handleVerifyDelivery(order) {
+      const entry = verifyInputs[order.id] || {};
+      const enteredPhone = (entry.phone || "").trim();
+      const enteredOtp = (entry.otp || "").trim();
+
+      if (!enteredOtp || !enteredPhone) {
+        setVerifyErrors((prev) => ({
+          ...prev,
+          [order.id]: "Enter both Customer Phone Number and Delivery OTP."
+        }));
+        return;
+      }
+
+      setLoading(true);
+      const res = await window.SHOPHUNT_SUPABASE.confirmDeliveryByPartner(
+        order.id,
+        enteredOtp,
+        enteredPhone,
+        deliveryUser
+      );
+      setLoading(false);
+
+      if (!res.ok) {
+        setVerifyErrors((prev) => ({
+          ...prev,
+          [order.id]: res.error || "OTP verification failed."
+        }));
+        return;
+      }
+
+      notify(
+        res.completed
+          ? `Order ${order.id} verified by both parties, OTP invalidated & marked Delivered!`
+          : `Partner confirmation saved for ${order.id}! Waiting for customer confirmation.`
+      );
+      await loadOrders();
+    }
+
+    return h(
+      "div",
+      { style: { minHeight: "100vh", background: "#f7f5fc", paddingBottom: "48px" } },
+      loading &&
+        h(
+          "div",
+          { className: "sh-loader-overlay", role: "status", "aria-live": "polite" },
+          h(
+            "div",
+            { className: "sh-loader-card" },
+            h("div", { className: "sh-spinner" }),
+            h("div", { className: "sh-loader-text" }, "Syncing your district orders & Garage data...")
+          )
+        ),
+      h(
+        "header",
+        { className: "site-header", style: { position: "sticky", top: 0, zIndex: 20 } },
+        h(
+          "div",
+          { className: "navbar-main", style: { justifyContent: "space-between", flexWrap: "wrap", gap: "8px" } },
+          h(
+            "a",
+            { href: "./index.html", className: "brand-logo", style: { textDecoration: "none" } },
+            h("img", {
+              src: "./assets/logo.png",
+              alt: "ShopHunt Delivery",
+              style: { height: "32px", width: "auto", objectFit: "contain", borderRadius: "6px" },
+              onError: (e) => {
+                e.currentTarget.style.display = "none";
+                const fb = e.currentTarget.nextSibling;
+                if (fb) fb.style.display = "inline-flex";
+              }
+            }),
+            h(
+              "span",
+              { style: { display: "none", alignItems: "center", gap: "8px" } },
+              h("span", { className: "brand-mark-badge" }, h(ShopHuntMark, { size: 20 })),
+              h("span", { className: "brand-wordmark" }, "Shop", h("span", null, "Hunt Delivery"))
+            )
+          ),
+          h(
+            "div",
+            { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } },
+            deliveryUser &&
+              h(
+                "span",
+                { style: { fontSize: "0.82rem", fontWeight: 700, color: "#059669" } },
+                `${deliveryUser.name} • ${deliveryUser.hub}`
+              ),
+            deliveryUser &&
+              h(
+                "button",
+                { className: "btn-secondary", style: { fontSize: "0.78rem" }, onClick: loadOrders },
+                loading ? "Refreshing..." : "Refresh"
+              ),
+            deliveryUser &&
+              h(
+                "button",
+                { className: "btn-secondary", style: { fontSize: "0.78rem" }, onClick: handleLogout },
+                "Logout"
+              ),
+            h(
+              "a",
+              { href: "./index.html", className: "btn-secondary", style: { textDecoration: "none", fontSize: "0.78rem" } },
+              "← Storefront"
+            )
+          )
+        )
+      ),
+
+      !deliveryUser
+        ? h(
+            "main",
+            { className: "page-container", style: { marginTop: "32px" } },
+            toast &&
+              h(
+                "div",
+                {
+                  style: {
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "8px",
+                    background: toast.isError ? "#fef2f2" : "#ecfdf5",
+                    border: `1px solid ${toast.isError ? "#fecaca" : "#a7f3d0"}`,
+                    color: toast.isError ? "#b91c1c" : "#065f46",
+                    padding: "10px 14px",
+                    borderRadius: "12px",
+                    marginBottom: "16px",
+                    fontWeight: 600
+                  }
+                },
+                h(CheckCircleIcon, { size: 16 }),
+                toast.msg
+              ),
+            h(
+              "section",
+              { className: "section-card", style: { maxWidth: "440px", margin: "24px auto", padding: "24px" } },
+              h("h2", { className: "section-title", style: { marginTop: 0 } }, h(TruckIcon, { size: 20 }), " Delivery Partner Sign In"),
+              h(
+                "form",
+                { onSubmit: handleLogin },
+                h("label", { className: "field-label" }, "Email"),
+                h("input", { className: "form-input", style: { marginBottom: "10px" }, type: "email", required: true, placeholder: "Enter delivery email", value: email, onChange: (e) => setEmail(e.target.value) }),
+                h("label", { className: "field-label" }, "Password"),
+                h("input", { className: "form-input", style: { marginBottom: "12px" }, type: "password", required: true, placeholder: "Enter password", value: password, onChange: (e) => setPassword(e.target.value) }),
+                loginError && h("div", { style: { color: "#e11d48", fontSize: "0.8rem", marginBottom: "8px" } }, loginError),
+                h("button", { type: "submit", className: "btn-primary-cta" }, "Sign In")
+              )
+            )
+          )
+        : h(
+            "div",
+            { className: "dash-layout" },
+            // LEFT SIDEBAR
+            h(
+              "aside",
+              { className: "dash-sidebar", "aria-label": "Delivery Navigation" },
+              h(
+                "div",
+                { className: "dash-sidebar-profile" },
+                h("div", { style: { fontWeight: 800, fontSize: "0.9rem", color: "#1e1b4b" } }, deliveryUser.name),
+                h("div", { style: { fontSize: "0.76rem", color: "#059669", fontWeight: 700, marginTop: "2px" } }, `${deliveryUser.district} District • ${deliveryUser.hub}`),
+                h("div", { style: { fontSize: "0.73rem", color: "#6b677e", marginTop: "2px" } }, `PIN: ${deliveryUser.pinPrefix}xxx • ${deliveryUser.phone || ""}`)
+              ),
+              h(
+                "button",
+                { className: `dash-nav-btn ${activeTab === "orders" ? "active" : ""}`, onClick: () => setActiveTab("orders") },
+                h("span", { className: "dash-nav-left" }, h(PackageIcon, { size: 15 }), "My District Orders"),
+                h("span", { className: "dash-nav-count" }, myDistrictOrders.length)
+              ),
+              h(
+                "button",
+                { className: `dash-nav-btn ${activeTab === "garage" ? "active" : ""}`, onClick: () => setActiveTab("garage") },
+                h("span", { className: "dash-nav-left" }, h(TruckIcon, { size: 15 }), "Garage IN / OUT"),
+                h("span", { className: "dash-nav-count" }, `${myOutCount}/${myInCount}`)
+              ),
+              h(
+                "button",
+                { className: `dash-nav-btn ${activeTab === "history" ? "active" : ""}`, onClick: () => setActiveTab("history") },
+                h("span", { className: "dash-nav-left" }, h(ClockIcon, { size: 15 }), "My Deliveries & IN/OUT"),
+                h("span", { className: "dash-nav-count" }, myRecentDeliveries.length)
+              )
+            ),
+
+            // MAIN CONTENT
+            h(
+              "main",
+              { className: "dash-content" },
+              toast &&
+                h(
+                  "div",
+                  {
+                    style: {
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "8px",
+                      background: toast.isError ? "#fef2f2" : "#ecfdf5",
+                      border: `1px solid ${toast.isError ? "#fecaca" : "#a7f3d0"}`,
+                      color: toast.isError ? "#b91c1c" : "#065f46",
+                      padding: "10px 14px",
+                      borderRadius: "12px",
+                      marginBottom: "16px",
+                      fontWeight: 600
+                    }
+                  },
+                  h(CheckCircleIcon, { size: 16 }),
+                  toast.msg
+                ),
+
+              // Summary Counts (Always relevant to this district & partner only)
+              h(
+                "div",
+                { className: "dash-stat-grid" },
+                h("div", { className: "dash-stat-card" }, h("div", { className: "dash-stat-label" }, `${deliveryUser.district} Pending Products`), h("div", { className: "dash-stat-val", style: { color: "#4f46e5" } }, myPendingProductCount)),
+                h("div", { className: "dash-stat-card" }, h("div", { className: "dash-stat-label" }, "My OUT Work"), h("div", { className: "dash-stat-val", style: { color: "#ea580c" } }, myOutCount)),
+                h("div", { className: "dash-stat-card" }, h("div", { className: "dash-stat-label" }, "My IN Returns"), h("div", { className: "dash-stat-val", style: { color: "#059669" } }, myInCount)),
+                h("div", { className: "dash-stat-card" }, h("div", { className: "dash-stat-label" }, "My Delivered Orders"), h("div", { className: "dash-stat-val" }, myRecentDeliveries.length))
+              ),
+
+              // TAB 1: MY DISTRICT ORDERS & OTP
+              activeTab === "orders" &&
+                h(
+                  "section",
+                  { className: "section-card" },
+                  h(
+                    "div",
+                    { className: "section-header", style: { flexWrap: "wrap", gap: "10px" } },
+                    h(
+                      "div",
+                      null,
+                      h("h2", { className: "section-title", style: { margin: 0 } }, `${deliveryUser.district} District Orders (${myDistrictOrders.length})`),
+                      h("div", { style: { fontSize: "0.78rem", color: "#6b677e", marginTop: "3px" } }, `Only showing orders assigned to ${deliveryUser.district} (${(deliveryUser.aliases || []).slice(0, 3).join(", ")} / PIN ${deliveryUser.pinPrefix}xxx).`)
+                    )
+                  ),
+                  myDistrictOrders.length === 0
+                    ? h(
+                        "div",
+                        { className: "empty-state", style: { marginTop: "12px" } },
+                        h("h3", null, `No orders found for ${deliveryUser.district}`),
+                        h("p", null, `Customer orders placed for ${deliveryUser.district} will appear here automatically.`)
+                      )
+                    : h(
+                        "div",
+                        { style: { display: "flex", flexDirection: "column", gap: "14px", marginTop: "12px" } },
+                        myDistrictOrders.map((order) => {
+                          const isDelivered = order.status === "Delivered";
+                          const isCancelled = order.status === "Cancelled";
+                          const entry = verifyInputs[order.id] || {};
+                          const err = verifyErrors[order.id];
+                          const actErr = actionErrors[order.id];
+
+                          const assignedIds = getOrderAssignedGarageIds(order);
+                          const inUnits = assignedIds.filter((gid) => !garageUnitsMap[gid] || garageUnitsMap[gid].status === "IN");
+                          const outUnits = assignedIds.filter((gid) => garageUnitsMap[gid] && garageUnitsMap[gid].status === "OUT");
+                          const selectedOut = selectedOutIds[order.id] || [];
+
+                          return h(
+                            "div",
+                            {
+                              key: order.id,
+                              style: {
+                                border: isCancelled ? "1.5px solid #fecdd3" : "1px solid #e6e3ef",
+                                borderRadius: "14px",
+                                padding: "14px 16px",
+                                background: "#fff"
+                              }
+                            },
+                            h(
+                              "div",
+                              { style: { display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "8px", marginBottom: "8px" } },
+                              h("div", null, h("strong", null, order.id), " • ", h("span", { style: { fontSize: "0.82rem", color: "#6b677e" } }, formatDateTime(order.createdAt || order.date))),
+                              h(
+                                "div",
+                                { style: { display: "flex", gap: "10px", alignItems: "center" } },
+                                h("span", { className: getStatusBadgeClass(order.status) }, isCancelled ? "CANCELLED" : order.status),
+                                h("strong", null, formatInr(order.total))
+                              )
+                            ),
+
+                            h(
+                              "div",
+                              { style: { fontSize: "0.84rem", color: "#373052", marginBottom: "8px" } },
+                              h("div", null, h("strong", null, "Customer Address: "), order.shippingTo),
+                              h(
+                                "div",
+                                { style: { marginTop: "4px", display: "flex", gap: "16px", flexWrap: "wrap" } },
+                                h("span", null, h("strong", null, "Customer Phone: "), order.customerPhone || "N/A"),
+                                order.status === "Out for Delivery" && order.deliveryOtp
+                                  ? h("span", { style: { background: "#fdf2f8", color: "#9d174d", border: "1px solid #fbcfe8", padding: "2px 8px", borderRadius: "6px", fontWeight: 700 } }, `Delivery OTP: ${order.deliveryOtp}`)
+                                  : !isDelivered && !isCancelled && h("span", { style: { color: "#6b677e", fontSize: "0.78rem" } }, "OTP generated only when marked Out for Delivery")
+                              )
+                            ),
+
+                            h(
+                              "div",
+                              { style: { background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "10px", padding: "10px 12px", marginBottom: "10px", fontSize: "0.8rem" } },
+                              h("div", { style: { fontWeight: 700, marginBottom: "6px" } }, "Ordered Products & Unique Garage IDs:"),
+                              (order.items || []).map((it, idx) => {
+                                const relItem = (orderItemsMap[order.id] || []).find((ri) => ri.product_id === it.productId);
+                                const gids = (relItem && Array.isArray(relItem.garage_ids) && relItem.garage_ids) || [];
+                                return h(
+                                  "div",
+                                  { key: idx, style: { marginBottom: "4px" } },
+                                  h("div", null, h("strong", null, `${it.qty}x `), `${it.title} (${it.colorName})`),
+                                  gids.length > 0 &&
+                                    h(
+                                      "div",
+                                      { style: { display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "4px" } },
+                                      gids.map((gid) => {
+                                        const u = garageUnitsMap[gid];
+                                        const st = u ? u.status : "IN";
+                                        return h(
+                                          "span",
+                                          {
+                                            key: gid,
+                                            style: {
+                                              fontSize: "0.72rem",
+                                              fontWeight: 700,
+                                              padding: "2px 8px",
+                                              borderRadius: "6px",
+                                              background: st === "OUT" ? "#fff7ed" : st === "DELIVERED" ? "#ecfdf5" : "#eef2ff",
+                                              color: st === "OUT" ? "#c2410c" : st === "DELIVERED" ? "#059669" : "#3730a3",
+                                              border: "1px solid #e2e8f0"
+                                            }
+                                          },
+                                          `${gid} [${st}]`
+                                        );
+                                      })
+                                    )
+                                );
+                              })
+                            ),
+
+                            !isCancelled &&
+                              !isDelivered &&
+                              inUnits.length > 0 &&
+                              h(
+                                "div",
+                                { style: { marginBottom: "10px", padding: "10px", background: "#fff7ed", borderRadius: "10px", border: "1px solid #fed7aa", fontSize: "0.8rem", color: "#9a3412" } },
+                                h("strong", null, "Awaiting Garage Incharge OUT Confirmation: "),
+                                `Visit ${deliveryUser.district} Garage and provide these Unique ID(s) to the Garage Incharge: `,
+                                h("strong", null, inUnits.join(", "))
+                              ),
+
+                            isCancelled &&
+                              outUnits.length > 0 &&
+                              h(
+                                "div",
+                                { style: { marginBottom: "10px", padding: "10px", background: "#fef2f2", borderRadius: "10px", border: "1px solid #fecaca", fontSize: "0.8rem", color: "#991b1b" } },
+                                h("strong", null, "CANCELLED — Return Pending at Garage: "),
+                                `Return the physical product to ${deliveryUser.district} Garage with original Unique ID(s): `,
+                                h("strong", null, outUnits.join(", ")),
+                                " (Garage Incharge will confirm IN)."
+                              ),
+
+                            !isDelivered &&
+                              !isCancelled &&
+                              order.status !== "Out for Delivery" &&
+                              h(
+                                "div",
+                                { style: { marginTop: "10px", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "8px", padding: "10px", background: "#fdf2f8", borderRadius: "10px", border: "1px solid #fbcfe8" } },
+                                h("span", { style: { fontSize: "0.8rem", fontWeight: 700, color: "#9d174d" } }, "Ready to deliver? Mark Out for Delivery to generate unique OTP."),
+                                h(
+                                  "button",
+                                  {
+                                    type: "button",
+                                    className: "btn-primary-cta",
+                                    style: { width: "auto", background: "#db2777" },
+                                    onClick: () => handleMarkOutForDelivery(order)
+                                  },
+                                  "Mark Out for Delivery (Generate OTP)"
+                                )
+                              ),
+
+                            !isDelivered &&
+                              !isCancelled &&
+                              order.status === "Out for Delivery" &&
+                              h(
+                                "div",
+                                { style: { marginTop: "10px", padding: "10px", background: "#faf9fd", borderRadius: "10px", border: "1px solid #efedf6" } },
+                                h("div", { style: { fontSize: "0.78rem", fontWeight: 700, marginBottom: "8px" } }, "Verify Customer Details & OTP to Deliver (Dual Confirmation):"),
+                                order.otpVerifiedByDelivery
+                                  ? h("div", { style: { fontSize: "0.8rem", color: "#059669", fontWeight: 700 } }, "You confirmed delivery! Waiting for customer confirmation in My Orders.")
+                                  : h(
+                                      "div",
+                                      { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
+                                      h("input", { className: "form-input", style: { flex: 1, minWidth: "150px" }, placeholder: "Customer Phone Number", value: entry.phone || "", onChange: (e) => setOrderField(order.id, "phone", e.target.value.replace(/\D/g, "").slice(0, 10)) }),
+                                      h("input", { className: "form-input", style: { width: "130px" }, placeholder: "Enter 6-digit OTP", value: entry.otp || "", onChange: (e) => setOrderField(order.id, "otp", e.target.value.replace(/\D/g, "").slice(0, 6)) }),
+                                      h("button", { className: "btn-primary-cta", style: { width: "auto" }, onClick: () => handleVerifyDelivery(order) }, "Verify & Deliver")
+                                    ),
+                                err && h("div", { style: { color: "#e11d48", fontSize: "0.78rem", marginTop: "6px", fontWeight: 600 } }, err)
+                              ),
+
+                            isDelivered &&
+                              order.deliveredBy &&
+                              h("div", { style: { fontSize: "0.78rem", color: "#059669", marginTop: "6px", fontWeight: 600 } }, `Delivered by ${order.deliveredBy} • ${formatDateTime(order.deliveredAt)}`)
+                          );
+                        })
+                      )
+                ),
+
+              // TAB 2: GARAGE PICKUPS & RETURNS INFO (ONLY INCHARGE CONFIRMS IN/OUT)
+              activeTab === "garage" &&
+                h(
+                  "section",
+                  { className: "section-card" },
+                  h("h2", { className: "section-title", style: { marginTop: 0 } }, `${deliveryUser.district} Garage Pickups & Returns`),
+                  h(
+                    "p",
+                    { style: { fontSize: "0.84rem", color: "#373052", marginTop: 0 } },
+                    "Only your District Garage Incharge can confirm physical Product OUT and Product IN transactions. Provide the Unique Product IDs below to the Incharge when collecting or returning items."
+                  ),
+                  h(
+                    "div",
+                    { style: { display: "flex", flexDirection: "column", gap: "10px", marginTop: "12px" } },
+                    myDistrictOrders
+                      .filter((o) => o.status !== "Delivered")
+                      .map((o) => {
+                        const ids = getOrderAssignedGarageIds(o);
+                        if (ids.length === 0) return null;
+                        const isCanc = String(o.status || "").toLowerCase().includes("cancel");
+                        return h(
+                          "div",
+                          { key: o.id, style: { border: "1px solid #e6e3ef", borderRadius: "10px", padding: "10px 12px", background: isCanc ? "#fef2f2" : "#fff", fontSize: "0.82rem" } },
+                          h("div", { style: { fontWeight: 700, marginBottom: "4px" } }, `${o.id} • ${isCanc ? "CANCELLED (Return IN to Garage)" : o.status}`),
+                          h("div", { style: { color: "#4f46e5", fontWeight: 700 } }, `Unique IDs: ${ids.join(", ")}`)
+                        );
+                      })
+                  )
+                ),
+
+              // TAB 3: MY RECENT DELIVERIES & MY IN/OUT HISTORY (SEPARATE TAB, ONLY THIS GUY)
+              activeTab === "history" &&
+                h(
+                  "div",
+                  { style: { display: "flex", flexDirection: "column", gap: "18px" } },
+                  h(
+                    "section",
+                    { className: "section-card" },
+                    h("h2", { className: "section-title", style: { marginTop: 0 } }, `My Recent Deliveries (${myRecentDeliveries.length})`),
+                    myRecentDeliveries.length === 0
+                      ? h("p", { style: { color: "#6b677e", fontSize: "0.84rem" } }, "No completed deliveries yet.")
+                      : h(
+                          "div",
+                          { style: { display: "flex", flexDirection: "column", gap: "10px" } },
+                          myRecentDeliveries.map((o) =>
+                            h(
+                              "div",
+                              { key: o.id, style: { border: "1px solid #d1fae5", borderRadius: "12px", padding: "12px", background: "#f0fdf4", fontSize: "0.82rem" } },
+                              h("div", { style: { display: "flex", justifyContent: "space-between", fontWeight: 700, marginBottom: "4px" } }, h("span", null, `${o.id} • ${formatInr(o.total)}`), h("span", { style: { color: "#059669" } }, `Delivered • ${formatDateTime(o.deliveredAt || o.createdAt)}`)),
+                              h("div", { style: { color: "#373052" } }, o.shippingTo),
+                              h("div", { style: { color: "#6b677e", marginTop: "2px" } }, (o.items || []).map((it) => `${it.qty}x ${it.title}`).join(", "))
+                            )
+                          )
+                        )
+                  ),
+
+                  h(
+                    "section",
+                    { className: "section-card" },
+                    h("h2", { className: "section-title", style: { marginTop: 0 } }, `My Garage IN / OUT History (${myTransactions.length})`),
+                    myTransactions.length === 0
+                      ? h("p", { style: { color: "#6b677e", fontSize: "0.84rem" } }, "No IN / OUT work recorded by you yet.")
+                      : h(
+                          "div",
+                          { style: { display: "flex", flexDirection: "column", gap: "8px" } },
+                          myTransactions.map((tx) =>
+                            h(
+                              "div",
+                              { key: tx.id, style: { display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "8px", border: "1px solid #e6e3ef", borderRadius: "10px", padding: "10px 12px", fontSize: "0.82rem", background: "#fff" } },
+                              h("div", null, h("strong", { style: { color: tx.action === "IN" ? "#059669" : "#ea580c" } }, `[${tx.action}] `), h("strong", null, tx.garage_id), " — ", tx.product_title, tx.order_id ? ` (${tx.order_id})` : ""),
+                              h("div", { style: { color: "#6b677e" } }, `${tx.delivery_boy_name || deliveryUser.name} • ${formatDateTime(tx.action_time)}`)
+                            )
+                          )
+                        )
+                  )
+                )
+            )
+          )
+    );
+  }
+
+  const rootEl = document.getElementById("delivery-root");
+  if (ReactDOM.createRoot) {
+    ReactDOM.createRoot(rootEl).render(h(DeliveryApp));
+  } else {
+    ReactDOM.render(h(DeliveryApp), rootEl);
+  }
+})();
