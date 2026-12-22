@@ -109,7 +109,7 @@
     const [catalogPage, setCatalogPage] = useState(1);
     const [pagedProducts, setPagedProducts] = useState([]);
     const [totalCatalogCount, setTotalCatalogCount] = useState(0);
-    const CATALOG_PAGE_SIZE = 12;
+    const CATALOG_PAGE_SIZE = 10;
 
     useEffect(() => {
       if (!window.SHOPHUNT_SUPABASE || !window.SHOPHUNT_SUPABASE.isConfigured()) {
@@ -278,10 +278,23 @@
           if (!hay.includes(q)) return false;
         }
         if (priceRange === "under4000" && p.price >= 4000) return false;
+        if (priceRange === "under5000" && p.price >= 5000) return false;
         if (priceRange === "under6000" && p.price >= 6000) return false;
+        if (priceRange === "5000to10000" && (p.price < 5000 || p.price > 10000)) return false;
+        if (priceRange === "10000to20000" && (p.price < 10000 || p.price > 20000)) return false;
+        if (priceRange === "20000to35000" && (p.price < 20000 || p.price > 35000)) return false;
+        if (priceRange === "35000plus" && p.price < 35000) return false;
         if (priceRange === "4000to12000" && (p.price < 4000 || p.price > 12000)) return false;
         if (priceRange === "12000to25000" && (p.price < 12000 || p.price > 25000)) return false;
         if (priceRange === "25000plus" && p.price < 25000) return false;
+        if (typeof priceRange === "string" && priceRange.startsWith("step:")) {
+          const minAmt = Number(priceRange.split(":")[1] || 0);
+          if (minAmt >= 5000 && minAmt <= 10000) {
+            if (p.price < minAmt || p.price > 10000) return false;
+          } else if (p.price < minAmt) {
+            return false;
+          }
+        }
         if (minRating > 0 && p.rating < minRating) return false;
         if (primeOnly && !p.prime) return false;
         if (dealsOnly && p.dealClaimed === null) return false;
@@ -553,12 +566,21 @@
     if (priceRange !== "all") {
       const labels = {
         under4000: "Under ₹4,000",
+        under5000: "Under ₹5,000",
         under6000: "Under ₹6,000",
+        "5000to10000": "₹5,000 – ₹10,000",
+        "10000to20000": "₹10,000 – ₹20,000",
+        "20000to35000": "₹20,000 – ₹35,000",
+        "35000plus": "₹35,000+",
         "4000to12000": "₹4,000 – ₹12,000",
         "12000to25000": "₹12,000 – ₹25,000",
         "25000plus": "₹25,000+"
       };
-      activeChips.push({ label: `Budget: ${labels[priceRange]}`, clear: () => setPriceRange("all") });
+      const stepLabel =
+        typeof priceRange === "string" && priceRange.startsWith("step:")
+          ? `From ₹${Number(priceRange.split(":")[1]).toLocaleString("en-IN")}`
+          : labels[priceRange] || priceRange;
+      activeChips.push({ label: `Budget: ${stepLabel}`, clear: () => setPriceRange("all") });
     }
     if (minRating > 0) {
       activeChips.push({ label: `${minRating}★ & Up`, clear: () => setMinRating(0) });
@@ -580,6 +602,14 @@
           h(
             "div",
             { className: "sh-loader-card" },
+            h("img", {
+              src: "./assets/logo.png",
+              alt: "ShopHunt",
+              style: { height: "54px", width: "auto", objectFit: "contain", marginBottom: "4px" },
+              onError: (e) => {
+                e.currentTarget.style.display = "none";
+              }
+            }),
             h("div", { className: "sh-spinner" }),
             h("div", { className: "sh-loader-text" }, loaderText)
           )
@@ -641,7 +671,7 @@
           onFilterCategory: jumpToCatalogCategory,
           onOpenProduct: openProduct,
           onJumpDeals: () => {
-            const el = document.getElementById("deals-section");
+            const el = document.getElementById("catalog-section");
             if (el) el.scrollIntoView({ behavior: "smooth" });
           }
         }),
@@ -653,17 +683,11 @@
           onFilterCategory: jumpToCatalogCategory,
           onFilterUnder75: () => {
             setSelectedCategory("All");
-            setPriceRange("under6000");
+            setPriceRange("under5000");
             const el = document.getElementById("catalog-section");
             if (el) el.scrollIntoView({ behavior: "smooth" });
           },
           onOpenAccount: () => setAccountOpen(true)
-        }),
-
-        h(DealsStrip, {
-          products,
-          onOpenProduct: openProduct,
-          onAddToCart: addToCart
         }),
 
         h(

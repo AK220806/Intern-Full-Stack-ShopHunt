@@ -614,8 +614,8 @@
     const customerEmail = userProfile.email || "";
     const [phone, setPhone] = useState(userProfile.phone || "");
     const [street, setStreet] = useState("");
-    const [city, setCity] = useState(location.city || "");
-    const [zip, setZip] = useState(location.zip || "");
+    const [city, setCity] = useState("");
+    const [zip, setZip] = useState("");
     const [gpsCoords, setGpsCoords] = useState(null);
     const [locating, setLocating] = useState(false);
     const [locMsg, setLocMsg] = useState("");
@@ -811,8 +811,8 @@
               h(
                 "div",
                 { className: "form-grid-2", style: { marginBottom: "14px" } },
-                h("div", null, h("label", { className: "field-label" }, "City (Tamil Nadu, India)"), h("input", { className: "form-input", placeholder: "City / District", value: city, onChange: (e) => { setCity(e.target.value); setStep1Error(""); } })),
-                h("div", null, h("label", { className: "field-label" }, "PIN Code"), h("input", { className: "form-input", placeholder: "6-digit PIN Code", value: zip, onChange: (e) => { setZip(e.target.value.replace(/\D/g, "").slice(0, 6)); setStep1Error(""); } }))
+                h("div", null, h("label", { className: "field-label" }, "City (Tamil Nadu, India)"), h("input", { className: "form-input", placeholder: "Enter City / District (e.g. Madurai)", value: city, onChange: (e) => { setCity(e.target.value); setStep1Error(""); } })),
+                h("div", null, h("label", { className: "field-label" }, "PIN Code"), h("input", { className: "form-input", placeholder: "Enter 6-digit PIN Code", value: zip, onChange: (e) => { setZip(e.target.value.replace(/\D/g, "").slice(0, 6)); setStep1Error(""); } }))
               ),
               h("label", { className: "field-label" }, "Delivery Method"),
               h(

@@ -370,10 +370,23 @@
         query = query.or(`title.ilike.%${q}%,brand.ilike.%${q}%,category.ilike.%${q}%`);
       }
       if (priceRange === "under4000") query = query.lt("price", 4000);
+      else if (priceRange === "under5000") query = query.lt("price", 5000);
       else if (priceRange === "under6000") query = query.lt("price", 6000);
+      else if (priceRange === "5000to10000") query = query.gte("price", 5000).lte("price", 10000);
+      else if (priceRange === "10000to20000") query = query.gte("price", 10000).lte("price", 20000);
+      else if (priceRange === "20000to35000") query = query.gte("price", 20000).lte("price", 35000);
+      else if (priceRange === "35000plus") query = query.gte("price", 35000);
       else if (priceRange === "4000to12000") query = query.gte("price", 4000).lte("price", 12000);
       else if (priceRange === "12000to25000") query = query.gte("price", 12000).lte("price", 25000);
       else if (priceRange === "25000plus") query = query.gte("price", 25000);
+      else if (typeof priceRange === "string" && priceRange.startsWith("step:")) {
+        const minAmt = Number(priceRange.split(":")[1] || 0);
+        if (minAmt >= 5000 && minAmt <= 10000) {
+          query = query.gte("price", minAmt).lte("price", 10000);
+        } else {
+          query = query.gte("price", minAmt);
+        }
+      }
 
       if (minRating > 0) query = query.gte("rating", minRating);
       if (primeOnly) query = query.eq("prime", true);

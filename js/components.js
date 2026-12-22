@@ -267,25 +267,7 @@
                   },
                   cat === "All" ? "All Drops" : cat
                 )
-              ),
-              h(
-                "button",
-                {
-                  className: "cat-pill flash-pill",
-                  onClick: () => {
-                    const el = document.getElementById("deals-section");
-                    if (el) el.scrollIntoView({ behavior: "smooth" });
-                  }
-                },
-                h(SparklesIcon, { size: 13 }),
-                "Flash Drops"
               )
-            ),
-            h(
-              "button",
-              { className: "location-chip-btn", onClick: onOpenLocation },
-              h(MapPinIcon, { size: 14, color: "#6366f1" }),
-              `Ship to ${location.city}, ${location.region || "TN"} ${location.zip}`
             )
           )
         )
@@ -336,7 +318,7 @@
             slide.ctaLabel,
             h(ChevronRightIcon, { size: 16 })
           ),
-          h("button", { className: "hero-secondary-btn", onClick: onJumpDeals }, "Explore Flash Drops")
+          h("button", { className: "hero-secondary-btn", onClick: onJumpDeals }, "Browse Curated Finds")
         )
       ),
 
@@ -563,11 +545,18 @@
 
     const priceRanges = [
       { id: "all", label: "Any Price" },
-      { id: "under4000", label: "Under ₹4,000" },
-      { id: "4000to12000", label: "₹4,000 – ₹12,000" },
-      { id: "12000to25000", label: "₹12,000 – ₹25,000" },
-      { id: "25000plus", label: "₹25,000+" }
+      { id: "under5000", label: "Under ₹5,000" },
+      { id: "5000to10000", label: "₹5,000 – ₹10,000" },
+      { id: "10000to20000", label: "₹10,000 – ₹20,000" },
+      { id: "20000to35000", label: "₹20,000 – ₹35,000" },
+      { id: "35000plus", label: "₹35,000+" }
     ];
+
+    const stepAmounts = [1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000, 12000, 15000, 20000, 25000, 30000, 40000, 50000];
+    const show5kTo10k = priceRange === "5000to10000" || (typeof priceRange === "string" && priceRange.startsWith("step:"));
+    const visibleAmounts = priceRange === "5000to10000" || (typeof priceRange === "string" && priceRange.startsWith("step:") && Number(priceRange.split(":")[1]) >= 5000 && Number(priceRange.split(":")[1]) <= 10000)
+      ? [5000, 6000, 7000, 8000, 9000, 10000]
+      : stepAmounts;
 
     const ratings = [
       { val: 0, label: "All Ratings" },
@@ -611,21 +600,39 @@
       h(
         "div",
         { className: "filter-group" },
-        h("h4", { className: "filter-group-title" }, "Budget"),
+        h("h4", { className: "filter-group-title" }, "Budget (Scrollable)"),
         h(
           "div",
-          { className: "filter-option-list" },
+          { className: "budget-scroll-strip", role: "group", "aria-label": "Price range filter" },
           priceRanges.map((pr) =>
             h(
               "button",
               {
                 key: pr.id,
-                className: `filter-option-btn ${priceRange === pr.id ? "active" : ""}`,
+                type: "button",
+                className: `budget-pill ${priceRange === pr.id ? "active" : ""}`,
                 onClick: () => onSelectPriceRange(pr.id)
               },
-              h("span", null, pr.label)
+              pr.label
             )
           )
+        ),
+        h(
+          "div",
+          { className: "budget-scroll-strip", style: { marginTop: "8px" }, role: "group", "aria-label": "Exact price amounts" },
+          visibleAmounts.map((amt) => {
+            const stepId = `step:${amt}`;
+            return h(
+              "button",
+              {
+                key: stepId,
+                type: "button",
+                className: `budget-pill ${priceRange === stepId ? "active" : ""}`,
+                onClick: () => onSelectPriceRange(stepId)
+              },
+              `₹${amt.toLocaleString("en-IN")}${show5kTo10k ? "" : "+"}`
+            );
+          })
         )
       ),
 
