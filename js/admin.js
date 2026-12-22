@@ -89,6 +89,7 @@
     const [orderSearch, setOrderSearch] = useState("");
     const [dateFilter, setDateFilter] = useState("");
     const [garageSearch, setGarageSearch] = useState("");
+    const [garageDistrictFilter, setGarageDistrictFilter] = useState("ALL");
     const [partnerSearch, setPartnerSearch] = useState("");
     const [statusBanner, setStatusBanner] = useState(null);
 
@@ -127,12 +128,12 @@
       setTimeout(() => setStatusBanner(null), 5000);
     }
 
-    async function refreshFromSupabase() {
+    async function refreshFromSupabase(silent = false) {
       if (!isSupa) {
-        notify("Database is not configured!", true);
+        if (!silent) notify("Database is not configured!", true);
         return;
       }
-      setLoadingData(true);
+      if (!silent) setLoadingData(true);
       const [ordRes, catRes, garRes, unitsRes, txRes, partnersRes, fbRes, incRes] = await Promise.all([
         window.SHOPHUNT_SUPABASE.fetchAllOrders(),
         window.SHOPHUNT_SUPABASE.fetchCatalog({ includeHidden: true }),
@@ -169,13 +170,14 @@
       if (fbRes.ok) setDeliveryFeedback(fbRes.data);
       if (incRes.ok) setIncharges(incRes.data);
 
-      setLoadingData(false);
+      if (!silent) setLoadingData(false);
     }
 
     useEffect(() => {
-      if (staffAuth) {
-        refreshFromSupabase();
-      }
+      if (!staffAuth) return;
+      refreshFromSupabase(false);
+      const timer = setInterval(() => refreshFromSupabase(true), 12000);
+      return () => clearInterval(timer);
     }, [staffAuth]);
 
     async function handleAdminLogin(e) {
@@ -231,6 +233,9 @@
         map[p.id] = { product: p, inUnits: [], outUnits: [], deliveredUnits: [] };
       });
       garageUnits.forEach((u) => {
+        if (garageDistrictFilter !== "ALL" && String(u.district || "Chennai").toLowerCase() !== garageDistrictFilter.toLowerCase()) {
+          return;
+        }
         if (!map[u.product_id]) {
           map[u.product_id] = {
             product: { id: u.product_id, title: u.product_title, brand: u.brand || "ShopHunt" },
@@ -249,7 +254,7 @@
         const ids = [...entry.inUnits, ...entry.outUnits].map((u) => u.garage_id).join(" ").toLowerCase();
         return entry.product.title.toLowerCase().includes(q) || ids.includes(q);
       });
-    }, [products, garageUnits, garageSearch]);
+    }, [products, garageUnits, garageSearch, garageDistrictFilter]);
 
     const filteredPartners = useMemo(() => {
       const q = partnerSearch.trim().toLowerCase();
@@ -416,7 +421,11 @@
         const batchRes = await window.SHOPHUNT_SUPABASE.addDistrictInventoryBatch(productPayload, districtStockInputs);
         const addedCount = (batchRes && batchRes.totalAdded) || 0;
         setProducts((prev) => [productPayload, ...prev]);
-        notify(`Product "${productPayload.brand}" inserted with ${addedCount} district-wise Garage units!`);
+        if (batchRes && !batchRes.ok) {
+          notify(`Product saved, but Garage stock error: ${batchRes.error}`, true);
+        } else {
+          notify(`Product "${productPayload.brand}" inserted with ${addedCount} district-wise Garage units!`);
+        }
         await refreshFromSupabase();
       }
 
@@ -1188,15 +1197,33 @@
                     "div",
                     null,
                     h("h2", { className: "section-title", style: { margin: 0 } }, "Garage Products & IN / OUT Details (Read-Only)"),
-                    h("div", { style: { fontSize: "0.82rem", color: "#6b677e", marginTop: "4px" } }, `Inside Garage (IN): ${totalInCount} units • With Delivery Guys (OUT): ${totalOutCount} units. (IN & OUT operations are handled by Delivery Partners.)`)
+                    h("div", { style: { fontSize: "0.82rem", color: "#6b677e", marginTop: "4px" } }, `Inside Garage (IN): ${totalInCount} units • With Delivery Guys (OUT): ${totalOutCount} units. (IN & OUT operations are handled by Garage Incharges.)`)
                   ),
-                  h("input", {
-                    className: "form-input",
-                    style: { width: "260px" },
-                    placeholder: "Search product or Unique ID (GRG-...)",
-                    value: garageSearch,
-                    onChange: (e) => setGarageSearch(e.target.value)
-                  })
+                  h(
+                    "div",
+                    { style: { display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" } },
+                    h(
+                      "select",
+                      {
+                        className: "form-input",
+                        style: { width: "180px" },
+                        value: garageDistrictFilter,
+                        onChange: (e) => { setGarageDistrictFilter(e.target.value); setGaragePage(1); }
+                      },
+                      h("option", { value: "ALL" }, "All Districts"),
+                      (window.SHOPHUNT_DATA.DELIVERY_LOCATIONS || []).map((loc) => {
+                        const dName = loc.city.split("(")[0].trim();
+                        return h("option", { key: dName, value: dName }, `${dName} Garage`);
+                      })
+                    ),
+                    h("input", {
+                      className: "form-input",
+                      style: { width: "220px" },
+                      placeholder: "Search product or ID (SH-...)",
+                      value: garageSearch,
+                      onChange: (e) => setGarageSearch(e.target.value)
+                    })
+                  )
                 ),
                 h(
                   "div",

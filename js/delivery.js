@@ -76,12 +76,12 @@
       return false;
     }
 
-    async function loadOrders() {
+    async function loadOrders(silent = false) {
       if (!isSupa) {
-        notify("Database is not configured!", true);
+        if (!silent) notify("Database is not configured!", true);
         return;
       }
-      setLoading(true);
+      if (!silent) setLoading(true);
       const [ordRes, oiRes, guRes, txRes] = await Promise.all([
         window.SHOPHUNT_SUPABASE.fetchAllOrders(),
         window.SHOPHUNT_SUPABASE.fetchOrderItemsMap(),
@@ -90,7 +90,7 @@
       ]);
 
       if (ordRes.ok) setOrders(ordRes.data);
-      else if (ordRes.error) notify("Orders DB Error: " + ordRes.error, true);
+      else if (ordRes.error && !silent) notify("Orders DB Error: " + ordRes.error, true);
 
       if (oiRes.ok) setOrderItemsMap(oiRes.data || {});
       if (txRes.ok) setGarageTransactions(txRes.data || []);
@@ -102,7 +102,7 @@
         });
         setGarageUnitsMap(uMap);
       }
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
 
     useEffect(() => {
@@ -122,9 +122,10 @@
     }, []);
 
     useEffect(() => {
-      if (deliveryUser) {
-        loadOrders();
-      }
+      if (!deliveryUser) return;
+      loadOrders(false);
+      const timer = setInterval(() => loadOrders(true), 10000);
+      return () => clearInterval(timer);
     }, [deliveryUser]);
 
     // Strictly only this delivery partner's district orders

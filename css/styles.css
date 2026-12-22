@@ -2285,6 +2285,46 @@ button {
 }
 
 @media (max-width: 680px) {
+  html, body {
+    overflow-x: hidden;
+  }
+  .navbar-main {
+    gap: 8px;
+  }
+  .navbar-actions {
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .hero-title {
+    font-size: 1.55rem;
+    line-height: 1.2;
+  }
+  .hero-subtitle {
+    font-size: 0.88rem;
+  }
+  .hero-actions {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .deals-track {
+    grid-auto-columns: minmax(175px, 200px);
+    gap: 10px;
+  }
+  .product-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .product-card {
+    padding: 10px;
+    border-radius: 14px;
+  }
+  .product-art-box {
+    height: 130px;
+    padding: 8px;
+  }
+  .results-toolbar {
+    padding: 10px 12px;
+  }
   .section-card {
     padding: 14px;
   }
@@ -2303,5 +2343,16 @@ button {
   }
   .pdp-gallery-main {
     height: 240px;
+  }
+  .footer-columns {
+    grid-template-columns: 1fr;
+    gap: 18px;
+    padding: 24px 16px;
+  }
+}
+
+@media (max-width: 390px) {
+  .product-grid {
+    grid-template-columns: 1fr;
   }
 }

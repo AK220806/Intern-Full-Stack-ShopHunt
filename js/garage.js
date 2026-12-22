@@ -61,6 +61,7 @@
     const [activeTab, setActiveTab] = useState("out_orders");
     const [sidebarOpen, setSidebarOpen] = useState(() => (typeof window !== "undefined" ? window.innerWidth > 860 : true));
     const [orders, setOrders] = useState([]);
+    const [products, setProducts] = useState([]);
     const [orderItemsMap, setOrderItemsMap] = useState({});
     const [units, setUnits] = useState([]);
     const [transactions, setTransactions] = useState([]);
@@ -78,25 +79,47 @@
       setTimeout(() => setBanner(null), 4500);
     }
 
-    async function loadGarageData(activeInc = incharge) {
+    function matchesInchargeDistrict(order, inc) {
+      if (!inc || !inc.district) return false;
+      const target = String(inc.district).trim().toLowerCase();
+      const aliasMap = {
+        thoothukudi: ["thoothukudi", "tuticorin", "628"],
+        tiruchirappalli: ["tiruchirappalli", "trichy", "620"],
+        tirunelveli: ["tirunelveli", "nellai", "627"],
+        kancheepuram: ["kancheepuram", "kanchipuram", "631"],
+        nilgiris: ["nilgiris", "ooty", "643"]
+      };
+      const keys = aliasMap[target] || [target];
+      const ordDist = String(order.district || "").trim().toLowerCase();
+      if (ordDist && keys.some((k) => ordDist.includes(k) || k.includes(ordDist))) return true;
+      const addr = String(order.shippingTo || "").toLowerCase();
+      return keys.some((k) => addr.includes(k));
+    }
+
+    async function loadGarageData(activeInc = incharge, silent = false) {
       if (!isSupa || !activeInc) return;
-      setLoading(true);
-      const [ordRes, oiRes, uRes, txRes] = await Promise.all([
+      if (!silent) setLoading(true);
+      const [ordRes, prodRes, oiRes, uRes, txRes] = await Promise.all([
         window.SHOPHUNT_SUPABASE.fetchAllOrders(),
+        window.SHOPHUNT_SUPABASE.fetchCatalog({ includeHidden: true }),
         window.SHOPHUNT_SUPABASE.fetchOrderItemsMap(),
         window.SHOPHUNT_SUPABASE.fetchGarageUnits(),
         window.SHOPHUNT_SUPABASE.fetchGarageTransactions()
       ]);
 
       if (ordRes.ok) setOrders(ordRes.data || []);
+      if (prodRes.ok && prodRes.data) setProducts(prodRes.data);
       if (oiRes.ok) setOrderItemsMap(oiRes.data || {});
       if (uRes.ok) setUnits(uRes.data || []);
       if (txRes.ok) setTransactions(txRes.data || []);
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
 
     useEffect(() => {
-      if (incharge) loadGarageData(incharge);
+      if (!incharge) return;
+      loadGarageData(incharge, false);
+      const timer = setInterval(() => loadGarageData(incharge, true), 10000);
+      return () => clearInterval(timer);
     }, [incharge]);
 
     async function handleLogin(e) {
@@ -118,12 +141,16 @@
 
     const districtUnits = useMemo(() => {
       if (!incharge) return [];
-      return units.filter((u) => String(u.district || "").toLowerCase() === String(incharge.district || "").toLowerCase());
+      const target = String(incharge.district || "").trim().toLowerCase();
+      return units.filter((u) => {
+        const d = String(u.district || "Chennai").trim().toLowerCase();
+        return d === target || (incharge.garage_id && u.hub_garage_id === incharge.garage_id);
+      });
     }, [units, incharge]);
 
     const districtOrders = useMemo(() => {
       if (!incharge) return [];
-      return orders.filter((o) => String(o.district || "").toLowerCase() === String(incharge.district || "").toLowerCase());
+      return orders.filter((o) => matchesInchargeDistrict(o, incharge));
     }, [orders, incharge]);
 
     const pendingOutOrders = useMemo(
@@ -150,20 +177,24 @@
 
     const inventoryByProduct = useMemo(() => {
       const map = {};
+      products.forEach((p) => {
+        map[p.id] = { productId: p.id, title: p.title, brand: p.brand, category: p.category, price: p.price, inUnits: [], outUnits: [], deliveredUnits: [] };
+      });
       districtUnits.forEach((u) => {
         if (!map[u.product_id]) {
-          map[u.product_id] = { productId: u.product_id, title: u.product_title, brand: u.brand, inUnits: [], outUnits: [] };
+          map[u.product_id] = { productId: u.product_id, title: u.product_title, brand: u.brand, category: "", price: 0, inUnits: [], outUnits: [], deliveredUnits: [] };
         }
         if (u.status === "IN") map[u.product_id].inUnits.push(u);
         else if (u.status === "OUT") map[u.product_id].outUnits.push(u);
+        else map[u.product_id].deliveredUnits.push(u);
       });
       const q = searchId.trim().toLowerCase();
       return Object.values(map).filter((entry) => {
         if (!q) return true;
         const ids = [...entry.inUnits, ...entry.outUnits].map((u) => u.garage_id).join(" ").toLowerCase();
-        return entry.title.toLowerCase().includes(q) || ids.includes(q);
+        return (entry.title || "").toLowerCase().includes(q) || (entry.brand || "").toLowerCase().includes(q) || ids.includes(q);
       });
-    }, [districtUnits, searchId]);
+    }, [products, districtUnits, searchId]);
 
     async function handleConfirmOut(order) {
       const raw = (outIdInputs[order.id] || "")
@@ -387,7 +418,15 @@
                         "div",
                         { style: { display: "flex", flexDirection: "column", gap: "12px" } },
                         pendingOutOrders.map((order) => {
-                          const assignedIds = (orderItemsMap[order.id] || []).flatMap((ri) => (Array.isArray(ri.garage_ids) ? ri.garage_ids : []));
+                          let assignedIds = (orderItemsMap[order.id] || []).flatMap((ri) => (Array.isArray(ri.garage_ids) ? ri.garage_ids : []));
+                          if (assignedIds.length === 0) {
+                            assignedIds = (order.items || []).flatMap((it) =>
+                              districtUnits
+                                .filter((u) => u.product_id === it.productId && u.status === "IN")
+                                .slice(0, Number(it.qty || 1))
+                                .map((u) => u.garage_id)
+                            );
+                          }
                           return h(
                             "div",
                             { key: order.id, style: { border: "1px solid #e6e3ef", borderRadius: "12px", padding: "14px", background: "#fff" } },
@@ -465,8 +504,10 @@
                           "div",
                           { key: entry.productId, style: { border: "1px solid #e6e3ef", borderRadius: "12px", padding: "12px", background: "#fff" } },
                           h("div", { style: { fontWeight: 700, fontSize: "0.9rem", marginBottom: "4px" } }, entry.title),
-                          h("div", { style: { fontSize: "0.8rem", color: "#6b677e", marginBottom: "8px" } }, `Inside Garage (IN): ${entry.inUnits.length} • Taken OUT: ${entry.outUnits.length}`),
-                          h(
+                          h("div", { style: { fontSize: "0.8rem", color: "#6b677e", marginBottom: "8px" } }, h("span", null, "Available (IN): "), h("strong", { style: { color: entry.inUnits.length > 0 ? "#059669" : "#dc2626" } }, entry.inUnits.length), " • ", h("span", null, "Taken OUT: "), h("strong", { style: { color: "#7c3aed" } }, entry.outUnits.length), " • ", h("span", null, "Delivered: "), h("strong", null, entry.deliveredUnits.length)),
+                          entry.inUnits.length === 0 && entry.outUnits.length === 0
+                            ? h("div", { style: { fontSize: "0.78rem", color: "#9ca3af" } }, `No stock units added for ${incharge.district} Garage yet.`)
+                            : h(
                             "div",
                             { style: { display: "flex", gap: "10px", flexWrap: "wrap" } },
                             [...entry.inUnits, ...entry.outUnits].map((u) =>
