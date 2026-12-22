@@ -71,6 +71,9 @@ alter table orders add column if not exists otp_verified_by_delivery boolean def
 alter table orders add column if not exists status_history jsonb default '[]'::jsonb;
 alter table orders add column if not exists delivered_by text;
 alter table orders add column if not exists delivered_at timestamptz;
+alter table orders add column if not exists customer_lat double precision;
+alter table orders add column if not exists customer_lng double precision;
+alter table orders add column if not exists map_url text;
 
 -- 4. Shopping Bag (Cart)
 create table if not exists cart_items (

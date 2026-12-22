@@ -616,6 +616,9 @@
     const [street, setStreet] = useState("");
     const [city, setCity] = useState(location.city || "");
     const [zip, setZip] = useState(location.zip || "");
+    const [gpsCoords, setGpsCoords] = useState(null);
+    const [locating, setLocating] = useState(false);
+    const [locMsg, setLocMsg] = useState("");
     const [step1Error, setStep1Error] = useState("");
     const [paymentMethod, setPaymentMethod] = useState("card");
     const [cardLast4, setCardLast4] = useState("4242");
@@ -623,6 +626,42 @@
 
     const districtShipping = window.SHOPHUNT_DATA.getDeliveryCharge(city || street, totals.subtotal);
     const finalTotal = Math.max(0, totals.subtotal - (totals.discount || 0) + districtShipping + totals.estimatedTax);
+
+    function handleEnableLiveLocation() {
+      if (!navigator.geolocation) {
+        setLocMsg("Geolocation is not supported by your browser.");
+        return;
+      }
+      setLocating(true);
+      setLocMsg("Getting your current GPS location...");
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          const lat = Number(pos.coords.latitude.toFixed(6));
+          const lng = Number(pos.coords.longitude.toFixed(6));
+          setGpsCoords({ lat, lng });
+          try {
+            const resp = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`);
+            if (resp.ok) {
+              const geo = await resp.json();
+              const addr = geo.address || {};
+              const road = [addr.house_number, addr.road, addr.suburb || addr.neighbourhood || addr.village].filter(Boolean).join(", ");
+              const detectedCity = addr.city || addr.town || addr.state_district || addr.county || "";
+              const cleanCity = detectedCity.replace(/\s+district$/i, "").trim();
+              if (road && !street.trim()) setStreet(road);
+              if (cleanCity) setCity(cleanCity);
+              if (addr.postcode) setZip(String(addr.postcode).replace(/\D/g, "").slice(0, 6));
+            }
+          } catch (e) {}
+          setLocating(false);
+          setLocMsg(`Live location captured (${lat}, ${lng}) — will be shared with Delivery & Garage.`);
+        },
+        (err) => {
+          setLocating(false);
+          setLocMsg("Location permission denied or unavailable. You can still enter your address manually.");
+        },
+        { enableHighAccuracy: true, timeout: 10000 }
+      );
+    }
 
     function handleConfirmOrder() {
       const items = cart
@@ -637,12 +676,18 @@
             colorName: c.colorName
           };
         });
+      const mapUrl = gpsCoords
+        ? `https://www.google.com/maps/search/?api=1&query=${gpsCoords.lat},${gpsCoords.lng}`
+        : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${street}, ${city}, Tamil Nadu, India - ${zip}`)}`;
       const order = onPlaceOrder({
         items,
         total: finalTotal,
         shippingTo: `${fullName}, ${street}, ${city}, Tamil Nadu, India - ${zip}`,
         district: city.trim() || (location && location.city) || "Chennai",
         customerPhone: phone.trim() || "9876543210",
+        customerLat: gpsCoords ? gpsCoords.lat : null,
+        customerLng: gpsCoords ? gpsCoords.lng : null,
+        mapUrl,
         deliverySpeed: "Standard Delivery (3-5 days)",
         paymentLabel:
           paymentMethod === "card"
@@ -720,7 +765,39 @@
                   setStep1Error("");
                 }
               }),
-              h("label", { className: "field-label" }, "Delivery Address"),
+              h(
+                "div",
+                { style: { display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "6px" } },
+                h("label", { className: "field-label", style: { margin: 0 } }, "Delivery Address"),
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    className: "btn-secondary",
+                    style: { fontSize: "0.76rem", padding: "5px 10px", color: "#4f46e5", borderColor: "#c7d2fe", background: "#eef2ff" },
+                    onClick: handleEnableLiveLocation,
+                    disabled: locating
+                  },
+                  locating ? "Detecting GPS..." : gpsCoords ? "✓ Live Location Enabled" : "📍 Enable Live Location"
+                )
+              ),
+              locMsg &&
+                h(
+                  "div",
+                  { style: { fontSize: "0.76rem", color: gpsCoords ? "#059669" : "#6b677e", fontWeight: 600, marginBottom: "8px" } },
+                  locMsg,
+                  gpsCoords &&
+                    h(
+                      "a",
+                      {
+                        href: `https://www.google.com/maps/search/?api=1&query=${gpsCoords.lat},${gpsCoords.lng}`,
+                        target: "_blank",
+                        rel: "noopener noreferrer",
+                        style: { marginLeft: "8px", color: "#4f46e5", textDecoration: "underline" }
+                      },
+                      "Preview Map"
+                    )
+                ),
               h("input", {
                 className: "form-input",
                 style: { marginBottom: "10px" },

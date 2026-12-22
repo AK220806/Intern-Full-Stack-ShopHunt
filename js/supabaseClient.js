@@ -124,7 +124,10 @@
       otpVerifiedByDelivery: Boolean(o.otp_verified_by_delivery),
       statusHistory: Array.isArray(o.status_history) ? o.status_history : [],
       deliveredBy: o.delivered_by || "",
-      deliveredAt: o.delivered_at || null
+      deliveredAt: o.delivered_at || null,
+      customerLat: o.customer_lat !== null && o.customer_lat !== undefined ? Number(o.customer_lat) : null,
+      customerLng: o.customer_lng !== null && o.customer_lng !== undefined ? Number(o.customer_lng) : null,
+      mapUrl: o.map_url || ""
     };
   }
 
@@ -577,7 +580,10 @@
         delivery_otp: null,
         otp_verified_by_customer: false,
         otp_verified_by_delivery: false,
-        status_history: history
+        status_history: history,
+        customer_lat: order.customerLat !== undefined ? order.customerLat : null,
+        customer_lng: order.customerLng !== undefined ? order.customerLng : null,
+        map_url: order.mapUrl || (order.customerLat && order.customerLng ? `https://www.google.com/maps/search/?api=1&query=${order.customerLat},${order.customerLng}` : null)
       });
       if (error) {
         return { ok: false, error: error.message };
@@ -1390,9 +1396,23 @@
         return { ok: false, error: "One or more unique product IDs were not found." };
       }
 
-      const wrongDist = units.filter(
-        (u) => String(u.district || "").toLowerCase() !== String(incharge.district || "").toLowerCase()
-      );
+      const targetDist = String(incharge.district || "").trim().toLowerCase();
+      const aliasMap = {
+        thoothukudi: ["thoothukudi", "tuticorin"],
+        tiruchirappalli: ["tiruchirappalli", "trichy"],
+        tirunelveli: ["tirunelveli", "nellai"],
+        kancheepuram: ["kancheepuram", "kanchipuram"],
+        nilgiris: ["nilgiris", "ooty"]
+      };
+      const distKeys = aliasMap[targetDist] || [targetDist];
+
+      const wrongDist = units.filter((u) => {
+        if (orderId && u.assigned_order_id === orderId) return false;
+        if (incharge.garage_id && u.hub_garage_id === incharge.garage_id) return false;
+        if (!u.district) return false;
+        const ud = String(u.district).trim().toLowerCase();
+        return !distKeys.some((k) => ud.includes(k) || k.includes(ud));
+      });
       if (wrongDist.length > 0) {
         return { ok: false, error: `Access denied: ${wrongDist.map((u) => u.garage_id).join(", ")} belongs to a different district garage.` };
       }
@@ -1407,6 +1427,8 @@
         .from("garage_units")
         .update({
           status: "OUT",
+          district: incharge.district,
+          hub_garage_id: incharge.garage_id,
           assigned_order_id: orderId,
           delivery_boy_name: deliveryBoyName || "Assigned Delivery Partner",
           last_out_at: nowIso
@@ -1470,9 +1492,23 @@
         return { ok: false, error: "Original unique product ID not found in database." };
       }
 
-      const wrongDist = units.filter(
-        (u) => String(u.district || "").toLowerCase() !== String(incharge.district || "").toLowerCase()
-      );
+      const targetDistIn = String(incharge.district || "").trim().toLowerCase();
+      const aliasMapIn = {
+        thoothukudi: ["thoothukudi", "tuticorin"],
+        tiruchirappalli: ["tiruchirappalli", "trichy"],
+        tirunelveli: ["tirunelveli", "nellai"],
+        kancheepuram: ["kancheepuram", "kanchipuram"],
+        nilgiris: ["nilgiris", "ooty"]
+      };
+      const distKeysIn = aliasMapIn[targetDistIn] || [targetDistIn];
+
+      const wrongDist = units.filter((u) => {
+        if (orderId && u.assigned_order_id === orderId) return false;
+        if (incharge.garage_id && u.hub_garage_id === incharge.garage_id) return false;
+        if (!u.district) return false;
+        const ud = String(u.district).trim().toLowerCase();
+        return !distKeysIn.some((k) => ud.includes(k) || k.includes(ud));
+      });
       if (wrongDist.length > 0) {
         return { ok: false, error: `Access denied: ${wrongDist.map((u) => u.garage_id).join(", ")} belongs to another district garage.` };
       }

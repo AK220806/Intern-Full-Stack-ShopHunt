@@ -436,7 +436,26 @@
                               h("div", { style: { display: "flex", alignItems: "center", gap: "8px" } }, h("strong", null, order.id), h("span", { className: `sh-status-badge ${String(order.status || "").toLowerCase().includes("pending") ? "sh-status-pending" : "sh-status-confirmed"}` }, order.status)),
                               h("span", { style: { fontSize: "0.8rem", color: "#6b677e" } }, formatDateTime(order.createdAt || order.date))
                             ),
-                            h("div", { style: { fontSize: "0.82rem", marginBottom: "8px" } }, (order.items || []).map((it) => `${it.qty}x ${it.title}`).join(", ")),
+                            h("div", { style: { fontSize: "0.82rem", marginBottom: "6px" } }, (order.items || []).map((it) => `${it.qty}x ${it.title}`).join(", ")),
+                            h(
+                              "div",
+                              { style: { fontSize: "0.78rem", color: "#373052", marginBottom: "8px", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" } },
+                              h("span", null, h("strong", null, "Address: "), order.shippingTo),
+                              h(
+                                "a",
+                                {
+                                  href:
+                                    order.mapUrl ||
+                                    (order.customerLat && order.customerLng
+                                      ? `https://www.google.com/maps/search/?api=1&query=${order.customerLat},${order.customerLng}`
+                                      : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(order.shippingTo || "")}`),
+                                  target: "_blank",
+                                  rel: "noopener noreferrer",
+                                  style: { color: "#059669", fontWeight: 700, textDecoration: "none", background: "#ecfdf5", border: "1px solid #a7f3d0", padding: "3px 9px", borderRadius: "999px" }
+                                },
+                                "📍 Customer Map"
+                              )
+                            ),
                             assignedIds.length > 0 &&
                               h(
                                 "div",

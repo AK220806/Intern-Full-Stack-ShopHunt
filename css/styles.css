@@ -2295,6 +2295,18 @@ button {
     gap: 6px;
     flex-wrap: wrap;
   }
+  .nav-pill-btn {
+    padding: 6px 10px;
+    font-size: 0.76rem;
+  }
+  .search-cat-select {
+    max-width: 96px;
+    font-size: 0.72rem;
+    padding: 4px 7px;
+  }
+  .cart-drawer {
+    width: 100vw;
+  }
   .hero-title {
     font-size: 1.55rem;
     line-height: 1.2;

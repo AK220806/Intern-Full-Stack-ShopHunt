@@ -339,6 +339,49 @@
       await loadOrders();
     }
 
+    async function handleMarkCollectedFromGarage(order) {
+      setLoading(true);
+      const assignedIds = getOrderAssignedGarageIds(order);
+      const inIds = assignedIds.filter((gid) => !garageUnitsMap[gid] || garageUnitsMap[gid].status === "IN");
+      if (inIds.length > 0) {
+        const res = await window.SHOPHUNT_SUPABASE.deliveryOutGarageUnits({
+          orderId: order.id,
+          garageIds: inIds,
+          deliveryBoy: deliveryUser
+        });
+        setLoading(false);
+        if (!res.ok) {
+          notify(res.error || "Could not mark Product Taken from Garage", true);
+          return;
+        }
+        notify(`Order ${order.id} marked "Product Taken from Garage"! Customer tracking updated.`);
+        await loadOrders();
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      const prevHist = Array.isArray(order.statusHistory) ? order.statusHistory : [];
+      const res = await window.SHOPHUNT_SUPABASE.updateOrderStatus(order.id, {
+        status: "Product Collected from Garage",
+        deliveredBy: deliveryUser.name,
+        statusHistory: [
+          ...prevHist,
+          {
+            stage: "Product Collected from Garage",
+            time: nowIso,
+            note: `Collected from ${deliveryUser.district} Garage by ${deliveryUser.name}`
+          }
+        ]
+      });
+      setLoading(false);
+      if (!res.ok) {
+        notify(res.error || "Could not update order status", true);
+        return;
+      }
+      notify(`Order ${order.id} marked "Product Taken from Garage"! Customer tracking updated.`);
+      await loadOrders();
+    }
+
     async function handleMarkOutForDelivery(order) {
       setLoading(true);
       const res = await window.SHOPHUNT_SUPABASE.markOutForDeliveryWithOtp(order.id, deliveryUser);
@@ -717,10 +760,11 @@
                       )
                     : h(
                         "div",
-                        { style: { display: "flex", flexDirection: "column", gap: "12px", marginTop: "12px" } },
+                        { style: { display: "flex", flexDirection: "column", gap: "18px", marginTop: "16px" } },
                         myDistrictOrders.map((order) => {
                           const isDelivered = order.status === "Delivered";
                           const isCancelled = order.status === "Cancelled";
+                          const isCollected = String(order.status || "").toLowerCase().includes("collected");
                           const entry = verifyInputs[order.id] || {};
                           const err = verifyErrors[order.id];
                           const isExpanded = Boolean(expandedOrders[order.id]);
@@ -737,20 +781,62 @@
                               key: order.id,
                               style: {
                                 border: isCancelled ? "1.5px solid #fecdd3" : "1px solid #e6e3ef",
-                                borderRadius: "14px",
-                                padding: "14px 16px",
-                                background: "#fff"
+                                borderRadius: "16px",
+                                padding: "18px 20px",
+                                background: "#fff",
+                                boxShadow: "0 2px 8px rgba(24, 18, 43, 0.04)"
                               }
                             },
-                            // Simple Header Row
+                            // Clean Top Row: Order ID, Amount, Status
                             h(
                               "div",
-                              { style: { display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "8px", marginBottom: "8px" } },
-                              h("div", null, h("strong", null, order.id), " • ", h("span", { style: { fontSize: "0.82rem", color: "#6b677e" } }, formatInr(order.total))),
+                              { style: { display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "10px" } },
+                              h(
+                                "div",
+                                { style: { display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" } },
+                                h("strong", { style: { fontSize: "1rem", color: "#18122b" } }, order.id),
+                                h("span", { style: { fontSize: "0.86rem", fontWeight: 700, color: "#4f46e5" } }, formatInr(order.total))
+                              ),
+                              h("span", { className: getStatusBadgeClass(order.status) }, isCancelled ? "CANCELLED" : order.status)
+                            ),
+
+                            // Clean Product Line + View Full Details Button
+                            h(
+                              "div",
+                              { style: { display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "12px" } },
+                              h(
+                                "div",
+                                { style: { fontSize: "0.85rem", color: "#373052" } },
+                                firstItem ? `${firstItem.qty}x ${firstItem.title}${extraItemsCount > 0 ? ` (+${extraItemsCount} more)` : ""}` : "Order Items",
+                                order.status === "Out for Delivery" && order.deliveryOtp &&
+                                  h("span", { style: { marginLeft: "10px", background: "#fdf2f8", color: "#9d174d", border: "1px solid #fbcfe8", padding: "2px 8px", borderRadius: "6px", fontWeight: 700, fontSize: "0.78rem" } }, `OTP: ${order.deliveryOtp}`)
+                              ),
                               h(
                                 "div",
                                 { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } },
-                                h("span", { className: getStatusBadgeClass(order.status) }, isCancelled ? "CANCELLED" : order.status),
+                                h(
+                                  "a",
+                                  {
+                                    href:
+                                      order.mapUrl ||
+                                      (order.customerLat && order.customerLng
+                                        ? `https://www.google.com/maps/search/?api=1&query=${order.customerLat},${order.customerLng}`
+                                        : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(order.shippingTo || "")}`),
+                                    target: "_blank",
+                                    rel: "noopener noreferrer",
+                                    className: "btn-secondary",
+                                    style: {
+                                      textDecoration: "none",
+                                      fontSize: "0.76rem",
+                                      padding: "6px 11px",
+                                      color: "#059669",
+                                      borderColor: "#a7f3d0",
+                                      background: "#ecfdf5",
+                                      fontWeight: 700
+                                    }
+                                  },
+                                  "📍 Open in Google Maps"
+                                ),
                                 h(
                                   "button",
                                   {
@@ -758,83 +844,59 @@
                                     className: "sh-dropdown-btn",
                                     onClick: () => setExpandedOrders((prev) => ({ ...prev, [order.id]: !prev[order.id] }))
                                   },
-                                  isExpanded ? "▲ Hide Full Details" : "▼ Show Full Details"
+                                  isExpanded ? "▲ Hide Full Details" : "▼ View Full Details"
                                 )
                               )
                             ),
 
-                            // Simple One-Line Product & Phone Summary
-                            h(
-                              "div",
-                              { style: { fontSize: "0.83rem", color: "#373052", display: "flex", flexWrap: "wrap", gap: "12px", alignItems: "center" } },
-                              firstItem &&
-                                h("span", null, h("strong", null, `${firstItem.qty}x `), firstItem.title, extraItemsCount > 0 ? ` (+${extraItemsCount} more)` : ""),
-                              h("span", { style: { color: "#6b677e" } }, `Phone: ${order.customerPhone || "N/A"}`),
-                              order.status === "Out for Delivery" && order.deliveryOtp &&
-                                h("span", { style: { background: "#fdf2f8", color: "#9d174d", border: "1px solid #fbcfe8", padding: "2px 8px", borderRadius: "6px", fontWeight: 700, fontSize: "0.78rem" } }, `OTP: ${order.deliveryOtp}`)
-                            ),
-
-                            // Reflect when Delivery Boy has taken product(s) from District Garage
-                            !isCancelled &&
-                              !isDelivered &&
-                              outUnits.length > 0 &&
+                            // Action Buttons (Simple & Clear)
+                            !isDelivered &&
+                              !isCancelled &&
+                              order.status !== "Out for Delivery" &&
                               h(
                                 "div",
-                                {
-                                  style: {
-                                    marginTop: "8px",
-                                    padding: "8px 10px",
-                                    borderRadius: "8px",
-                                    background: "#f5f3ff",
-                                    border: "1px solid #ddd6fe",
-                                    color: "#5b21b6",
-                                    fontSize: "0.79rem",
-                                    fontWeight: 700
-                                  }
-                                },
-                                `✓ You have taken these product(s) from ${deliveryUser.district} Garage: `,
-                                (order.items || []).map((it) => `${it.qty}x ${it.title}`).join(", "),
-                                ` (${outUnits.join(", ")})`
+                                { style: { display: "flex", gap: "10px", flexWrap: "wrap", paddingTop: "10px", borderTop: "1px solid #f1eff8" } },
+                                !isCollected &&
+                                  outUnits.length === 0 &&
+                                  h(
+                                    "button",
+                                    {
+                                      type: "button",
+                                      className: "btn-primary-cta",
+                                      style: { width: "auto", background: "#7c3aed", padding: "8px 14px", fontSize: "0.8rem" },
+                                      onClick: () => handleMarkCollectedFromGarage(order)
+                                    },
+                                    "Product Taken from Garage"
+                                  ),
+                                h(
+                                  "button",
+                                  {
+                                    type: "button",
+                                    className: "btn-primary-cta",
+                                    style: { width: "auto", background: "#db2777", padding: "8px 14px", fontSize: "0.8rem" },
+                                    onClick: () => handleMarkOutForDelivery(order)
+                                  },
+                                  "Mark Out for Delivery"
+                                )
                               ),
 
-                            !isCancelled &&
-                              !isDelivered &&
-                              inUnits.length > 0 &&
-                              outUnits.length === 0 &&
+                            !isDelivered &&
+                              !isCancelled &&
+                              order.status === "Out for Delivery" &&
                               h(
                                 "div",
-                                {
-                                  style: {
-                                    marginTop: "8px",
-                                    padding: "8px 10px",
-                                    borderRadius: "8px",
-                                    background: "#fff7ed",
-                                    border: "1px solid #fed7aa",
-                                    color: "#9a3412",
-                                    fontSize: "0.78rem",
-                                    fontWeight: 600
-                                  }
-                                },
-                                `Collect from ${deliveryUser.district} Garage Incharge — Unique ID(s): ${inUnits.join(", ")}`
-                              ),
-
-                            isCancelled &&
-                              outUnits.length > 0 &&
-                              h(
-                                "div",
-                                {
-                                  style: {
-                                    marginTop: "8px",
-                                    padding: "8px 10px",
-                                    borderRadius: "8px",
-                                    background: "#fef2f2",
-                                    border: "1px solid #fecaca",
-                                    color: "#991b1b",
-                                    fontSize: "0.79rem",
-                                    fontWeight: 700
-                                  }
-                                },
-                                `⚠ Cancelled — Return these product(s) to ${deliveryUser.district} Garage Incharge with Unique ID(s): ${outUnits.join(", ")}`
+                                { style: { marginTop: "10px", padding: "10px", background: "#faf9fd", borderRadius: "10px", border: "1px solid #efedf6" } },
+                                h("div", { style: { fontSize: "0.78rem", fontWeight: 700, marginBottom: "8px" } }, "Verify Phone & OTP to Deliver:"),
+                                order.otpVerifiedByDelivery
+                                  ? h("div", { style: { fontSize: "0.8rem", color: "#059669", fontWeight: 700 } }, "You confirmed! Waiting for customer confirmation.")
+                                  : h(
+                                      "div",
+                                      { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
+                                      h("input", { className: "form-input", style: { flex: 1, minWidth: "140px" }, placeholder: "Customer Phone", value: entry.phone || "", onChange: (e) => setOrderField(order.id, "phone", e.target.value.replace(/\D/g, "").slice(0, 10)) }),
+                                      h("input", { className: "form-input", style: { width: "120px" }, placeholder: "6-digit OTP", value: entry.otp || "", onChange: (e) => setOrderField(order.id, "otp", e.target.value.replace(/\D/g, "").slice(0, 6)) }),
+                                      h("button", { className: "btn-primary-cta", style: { width: "auto" }, onClick: () => handleVerifyDelivery(order) }, "Verify & Deliver")
+                                    ),
+                                err && h("div", { style: { color: "#e11d48", fontSize: "0.78rem", marginTop: "6px", fontWeight: 600 } }, err)
                               ),
 
                             // Elaborate Details Dropdown Box (Only shown when expanded)
@@ -843,8 +905,9 @@
                                 "div",
                                 { className: "sh-order-details-box" },
                                 h("div", { style: { marginBottom: "6px" } }, h("strong", null, "Order Date: "), formatDateTime(order.createdAt || order.date)),
+                                h("div", { style: { marginBottom: "6px" } }, h("strong", null, "Customer Phone: "), order.customerPhone || "N/A"),
                                 h("div", { style: { marginBottom: "8px" } }, h("strong", null, "Full Address: "), order.shippingTo),
-                                h("div", { style: { fontWeight: 700, marginBottom: "6px" } }, "Full Product & Unique Garage IDs:"),
+                                h("div", { style: { fontWeight: 700, marginBottom: "6px" } }, "Full Products & Unique Garage IDs:"),
                                 (order.items || []).map((it, idx) => {
                                   const relItem = (orderItemsMap[order.id] || []).find((ri) => ri.product_id === it.productId);
                                   const gids = (relItem && Array.isArray(relItem.garage_ids) && relItem.garage_ids) || [];
@@ -886,8 +949,7 @@
                                     "div",
                                     { style: { marginTop: "8px", padding: "8px 10px", background: "#fff7ed", borderRadius: "8px", border: "1px solid #fed7aa", fontSize: "0.78rem", color: "#9a3412" } },
                                     h("strong", null, "Garage Pickup IDs: "),
-                                    inUnits.join(", "),
-                                    " (Provide to Garage Incharge for OUT confirmation)."
+                                    inUnits.join(", ")
                                   ),
                                 isCancelled &&
                                   outUnits.length > 0 &&
@@ -895,52 +957,13 @@
                                     "div",
                                     { style: { marginTop: "8px", padding: "8px 10px", background: "#fef2f2", borderRadius: "8px", border: "1px solid #fecaca", fontSize: "0.78rem", color: "#991b1b" } },
                                     h("strong", null, "Return Pending at Garage: "),
-                                    outUnits.join(", "),
-                                    " (Return physical product to Garage Incharge)."
+                                    outUnits.join(", ")
                                   )
-                              ),
-
-                            !isDelivered &&
-                              !isCancelled &&
-                              order.status !== "Out for Delivery" &&
-                              h(
-                                "div",
-                                { style: { marginTop: "10px", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "8px", padding: "10px", background: "#fdf2f8", borderRadius: "10px", border: "1px solid #fbcfe8" } },
-                                h("span", { style: { fontSize: "0.8rem", fontWeight: 700, color: "#9d174d" } }, "Ready to deliver? Generate OTP."),
-                                h(
-                                  "button",
-                                  {
-                                    type: "button",
-                                    className: "btn-primary-cta",
-                                    style: { width: "auto", background: "#db2777" },
-                                    onClick: () => handleMarkOutForDelivery(order)
-                                  },
-                                  "Mark Out for Delivery"
-                                )
-                              ),
-
-                            !isDelivered &&
-                              !isCancelled &&
-                              order.status === "Out for Delivery" &&
-                              h(
-                                "div",
-                                { style: { marginTop: "10px", padding: "10px", background: "#faf9fd", borderRadius: "10px", border: "1px solid #efedf6" } },
-                                h("div", { style: { fontSize: "0.78rem", fontWeight: 700, marginBottom: "8px" } }, "Verify Phone & OTP to Deliver:"),
-                                order.otpVerifiedByDelivery
-                                  ? h("div", { style: { fontSize: "0.8rem", color: "#059669", fontWeight: 700 } }, "You confirmed! Waiting for customer confirmation.")
-                                  : h(
-                                      "div",
-                                      { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
-                                      h("input", { className: "form-input", style: { flex: 1, minWidth: "140px" }, placeholder: "Customer Phone", value: entry.phone || "", onChange: (e) => setOrderField(order.id, "phone", e.target.value.replace(/\D/g, "").slice(0, 10)) }),
-                                      h("input", { className: "form-input", style: { width: "120px" }, placeholder: "6-digit OTP", value: entry.otp || "", onChange: (e) => setOrderField(order.id, "otp", e.target.value.replace(/\D/g, "").slice(0, 6)) }),
-                                      h("button", { className: "btn-primary-cta", style: { width: "auto" }, onClick: () => handleVerifyDelivery(order) }, "Verify & Deliver")
-                                    ),
-                                err && h("div", { style: { color: "#e11d48", fontSize: "0.78rem", marginTop: "6px", fontWeight: 600 } }, err)
                               ),
 
                             isDelivered &&
                               order.deliveredBy &&
-                              h("div", { style: { fontSize: "0.78rem", color: "#059669", marginTop: "6px", fontWeight: 600 } }, `Delivered by ${order.deliveredBy} • ${formatDateTime(order.deliveredAt)}`)
+                              h("div", { style: { fontSize: "0.78rem", color: "#059669", marginTop: "8px", fontWeight: 600 } }, `Delivered by ${order.deliveredBy} • ${formatDateTime(order.deliveredAt)}`)
                           );
                         })
                       )
