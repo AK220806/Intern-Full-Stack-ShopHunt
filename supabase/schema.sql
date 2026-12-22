@@ -26,6 +26,7 @@ create table if not exists products (
 
 alter table products add column if not exists image_url text;
 alter table products add column if not exists sub_images jsonb default '[]'::jsonb;
+alter table products add column if not exists is_hidden boolean default false;
 
 -- 2. Product reviews
 create table if not exists reviews (
@@ -60,7 +61,14 @@ create table if not exists orders (
 
 alter table orders add column if not exists guest_id text;
 alter table orders add column if not exists customer_phone text;
+alter table orders add column if not exists district text;
+alter table orders add column if not exists assigned_garage_id text;
 alter table orders add column if not exists delivery_otp text;
+alter table orders add column if not exists otp_generated_at timestamptz;
+alter table orders add column if not exists otp_expires_at timestamptz;
+alter table orders add column if not exists otp_verified_by_customer boolean default false;
+alter table orders add column if not exists otp_verified_by_delivery boolean default false;
+alter table orders add column if not exists status_history jsonb default '[]'::jsonb;
 alter table orders add column if not exists delivered_by text;
 alter table orders add column if not exists delivered_at timestamptz;
 
@@ -178,6 +186,52 @@ create table if not exists garage_transactions (
   note text
 );
 
+-- 12. District Garages
+create table if not exists garages (
+  id text primary key,
+  name text not null,
+  district text not null,
+  address text,
+  is_active boolean default true,
+  created_at timestamptz default now()
+);
+
+-- 13. District Garage Incharges
+create table if not exists garage_incharges (
+  id text primary key,
+  garage_id text references garages(id) on delete cascade,
+  district text not null,
+  name text not null,
+  phone text,
+  email text,
+  username text unique not null,
+  password text not null,
+  is_active boolean default true,
+  created_at timestamptz default now()
+);
+
+alter table garage_incharges add column if not exists email text;
+
+-- 14. Delivery Ratings & Feedback (Admin-only)
+create table if not exists delivery_feedback (
+  id bigint generated always as identity primary key,
+  order_id text unique not null references orders(id) on delete cascade,
+  customer_id text,
+  customer_name text,
+  delivery_boy_name text,
+  rating int not null check (rating between 1 and 5),
+  feedback text,
+  created_at timestamptz default now()
+);
+
+alter table garage_units add column if not exists district text default 'Chennai';
+alter table garage_units add column if not exists hub_garage_id text;
+
+alter table garage_transactions add column if not exists hub_garage_id text;
+alter table garage_transactions add column if not exists district text;
+alter table garage_transactions add column if not exists incharge_id text;
+alter table garage_transactions add column if not exists incharge_name text;
+
 -- Enable Row Level Security
 alter table products enable row level security;
 alter table reviews enable row level security;
@@ -190,6 +244,9 @@ alter table staff_users enable row level security;
 alter table order_items enable row level security;
 alter table garage_units enable row level security;
 alter table garage_transactions enable row level security;
+alter table garages enable row level security;
+alter table garage_incharges enable row level security;
+alter table delivery_feedback enable row level security;
 
 -- Drop existing policies if re-running
 drop policy if exists "Public read products" on products;
@@ -207,6 +264,9 @@ drop policy if exists "Read staff_users" on staff_users;
 drop policy if exists "Manage order_items" on order_items;
 drop policy if exists "Manage garage_units" on garage_units;
 drop policy if exists "Manage garage_transactions" on garage_transactions;
+drop policy if exists "Manage garages" on garages;
+drop policy if exists "Manage garage_incharges" on garage_incharges;
+drop policy if exists "Manage delivery_feedback" on delivery_feedback;
 
 -- Catalog & Reviews
 create policy "Public read products" on products for select using (true);
@@ -228,8 +288,14 @@ create policy "Read staff_users" on staff_users for select using (true);
 create policy "Manage order_items" on order_items for all using (true) with check (true);
 create policy "Manage garage_units" on garage_units for all using (true) with check (true);
 create policy "Manage garage_transactions" on garage_transactions for all using (true) with check (true);
+create policy "Manage garages" on garages for all using (true) with check (true);
+create policy "Manage garage_incharges" on garage_incharges for all using (true) with check (true);
+create policy "Manage delivery_feedback" on delivery_feedback for all using (true) with check (true);
 
 -- Grant table & sequence permissions to anon and authenticated roles
 grant usage on schema public to anon, authenticated;
-grant all on table products, reviews, orders, cart_items, wishlists, profiles, garage_items, staff_users, order_items, garage_units, garage_transactions to anon, authenticated;
+grant all on table products, reviews, orders, cart_items, wishlists, profiles, garage_items, staff_users, order_items, garage_units, garage_transactions, garages, garage_incharges, delivery_feedback to anon, authenticated;
 grant usage, select on all sequences in schema public to anon, authenticated;
+
+-- Refresh PostgREST schema cache
+notify pgrst, 'reload schema';

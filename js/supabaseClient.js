@@ -400,7 +400,15 @@
         .from("products")
         .update({ is_hidden: Boolean(isHidden) })
         .eq("id", productId);
-      if (error) return { ok: false, error: error.message };
+      if (error) {
+        if (String(error.message || "").includes("is_hidden")) {
+          return {
+            ok: false,
+            error: "Missing 'is_hidden' column in DB. Please run the updated supabase/schema.sql in your SQL Editor (which adds is_hidden and reloads the schema cache)."
+          };
+        }
+        return { ok: false, error: error.message };
+      }
       return { ok: true };
     },
 
@@ -1305,13 +1313,15 @@
         return { ok: false, error: "All fields are required to create an incharge account." };
       }
       const id = `INC-${Date.now().toString(36).toUpperCase()}`;
+      const cleanUser = username.trim().toLowerCase();
       const row = {
         id,
         garage_id: garageId,
         district: district.trim(),
         name: name.trim(),
         phone: (phone || "").trim(),
-        username: username.trim().toLowerCase(),
+        email: cleanUser,
+        username: cleanUser,
         password,
         is_active: true
       };
@@ -1349,7 +1359,7 @@
       const { data, error } = await client
         .from("garage_incharges")
         .select("*")
-        .ilike("username", cleanUser)
+        .or(`username.ilike.${cleanUser},email.ilike.${cleanUser}`)
         .maybeSingle();
       if (error) return { ok: false, error: error.message, data: null };
       if (!data || data.password !== password) {

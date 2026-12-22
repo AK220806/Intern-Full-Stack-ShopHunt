@@ -55,7 +55,7 @@
   }
 
   function AdminApp() {
-    const { ShopHuntMark, PackageIcon, PlusIcon, TrashIcon, CheckCircleIcon, ShieldIcon, TruckIcon } = window.AMAZORA_ICONS;
+    const { ShopHuntMark, PackageIcon, PlusIcon, TrashIcon, CheckCircleIcon, ShieldIcon, TruckIcon, MenuIcon } = window.AMAZORA_ICONS;
     const isSupa = Boolean(window.SHOPHUNT_SUPABASE && window.SHOPHUNT_SUPABASE.isConfigured());
 
     const [staffAuth, setStaffAuth] = useState(null);
@@ -64,7 +64,8 @@
     const [loginError, setLoginError] = useState("");
     const [authLoading, setAuthLoading] = useState(false);
 
-    const [activeTab, setActiveTab] = useState("orders");
+    const [activeTab, setActiveTab] = useState("summary");
+    const [sidebarOpen, setSidebarOpen] = useState(() => (typeof window !== "undefined" ? window.innerWidth > 860 : true));
     const [orders, setOrders] = useState([]);
     const [products, setProducts] = useState([]);
     const [garages, setGarages] = useState([]);
@@ -112,11 +113,10 @@
     const [colorName, setColorName] = useState("Obsidian Matte");
     const [colorHex, setColorHex] = useState("#1f2937");
     const [deliveryText, setDeliveryText] = useState("Standard 3–5 Days");
+    const [selectedStockDistrict, setSelectedStockDistrict] = useState("Chennai");
+    const [selectedStockQty, setSelectedStockQty] = useState("10");
     const [districtStockInputs, setDistrictStockInputs] = useState({
-      Chennai: "10",
-      Coimbatore: "5",
-      Madurai: "5",
-      Tirunelveli: "5"
+      Chennai: "10"
     });
     const [prime, setPrime] = useState(true);
     const [highlightsText, setHighlightsText] = useState("");
@@ -543,6 +543,18 @@
             h(
               "div",
               { style: { display: "flex", alignItems: "center", gap: "12px" } },
+              staffAuth &&
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    className: "dash-hamburger-btn",
+                    "aria-label": "Toggle admin menu",
+                    title: "Toggle Menu",
+                    onClick: () => setSidebarOpen((prev) => !prev)
+                  },
+                  h(MenuIcon, { size: 18 })
+                ),
               h(
                 "a",
                 { href: "./index.html", className: "brand-logo", style: { textDecoration: "none" } },
@@ -651,10 +663,10 @@
             )
           : h(
             "div",
-            { className: "dash-layout" },
+            { className: `dash-layout ${sidebarOpen ? "" : "sidebar-collapsed"}` },
             h(
               "aside",
-              { className: "dash-sidebar", "aria-label": "Admin Navigation" },
+              { className: `dash-sidebar ${sidebarOpen ? "mobile-open" : ""}`, "aria-label": "Admin Navigation" },
               h(
                 "div",
                 { className: "dash-sidebar-profile" },
@@ -664,7 +676,13 @@
               ),
               h(
                 "button",
-                { className: `dash-nav-btn ${activeTab === "orders" ? "active" : ""}`, onClick: () => setActiveTab("orders") },
+                { className: `dash-nav-btn ${activeTab === "summary" ? "active" : ""}`, onClick: () => { setActiveTab("summary"); if (window.innerWidth <= 860) setSidebarOpen(false); } },
+                h("span", { className: "dash-nav-left" }, h(CheckCircleIcon, { size: 15 }), "Summary"),
+                h("span", { className: "dash-nav-count" }, orders.length)
+              ),
+              h(
+                "button",
+                { className: `dash-nav-btn ${activeTab === "orders" ? "active" : ""}`, onClick: () => { setActiveTab("orders"); if (window.innerWidth <= 860) setSidebarOpen(false); } },
                 h("span", { className: "dash-nav-left" }, h(PackageIcon, { size: 15 }), "Orders"),
                 h("span", { className: "dash-nav-count" }, orders.length)
               ),
@@ -728,6 +746,82 @@
               },
               h(CheckCircleIcon, { size: 16 }),
               statusBanner.msg
+            ),
+
+            activeTab === "summary" &&
+            h(
+              "div",
+              { style: { display: "flex", flexDirection: "column", gap: "18px" } },
+              h(
+                "section",
+                { className: "section-card" },
+                h("h2", { className: "section-title", style: { marginTop: 0, marginBottom: "4px" } }, "ShopHunt Admin Summary"),
+                h("p", { style: { fontSize: "0.83rem", color: "#6b677e", marginTop: 0, marginBottom: "14px" } }, "Live overview of Tamil Nadu orders, catalog products, district garages, and delivery operations."),
+                h(
+                  "div",
+                  { className: "dash-stat-grid", style: { marginBottom: 0 } },
+                  h("div", { className: "dash-stat-card" }, h("div", { className: "dash-stat-label" }, "Total Orders"), h("div", { className: "dash-stat-val", style: { color: "#4f46e5" } }, orders.length)),
+                  h("div", { className: "dash-stat-card" }, h("div", { className: "dash-stat-label" }, "Total Revenue"), h("div", { className: "dash-stat-val", style: { color: "#059669" } }, formatInr(totalRevenue))),
+                  h("div", { className: "dash-stat-card" }, h("div", { className: "dash-stat-label" }, "Catalog Products"), h("div", { className: "dash-stat-val" }, products.length)),
+                  h("div", { className: "dash-stat-card" }, h("div", { className: "dash-stat-label" }, "Garage Stock (IN / OUT)"), h("div", { className: "dash-stat-val", style: { color: "#7c3aed" } }, `${totalInCount} / ${totalOutCount}`)),
+                  h("div", { className: "dash-stat-card" }, h("div", { className: "dash-stat-label" }, "District Garages"), h("div", { className: "dash-stat-val" }, garages.length)),
+                  h("div", { className: "dash-stat-card" }, h("div", { className: "dash-stat-label" }, "Garage Incharges"), h("div", { className: "dash-stat-val" }, incharges.length)),
+                  h("div", { className: "dash-stat-card" }, h("div", { className: "dash-stat-label" }, "Delivery Partners"), h("div", { className: "dash-stat-val" }, deliveryPartners.length)),
+                  h("div", { className: "dash-stat-card" }, h("div", { className: "dash-stat-label" }, "Delivery Feedback"), h("div", { className: "dash-stat-val", style: { color: "#db2777" } }, deliveryFeedback.length))
+                )
+              ),
+              h(
+                "div",
+                { className: "dash-split-grid" },
+                h(
+                  "section",
+                  { className: "section-card" },
+                  h(
+                    "div",
+                    { style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" } },
+                    h("h3", { className: "section-title", style: { margin: 0, fontSize: "1rem" } }, "Recent Orders"),
+                    h("button", { className: "btn-secondary", style: { fontSize: "0.76rem", padding: "5px 10px" }, onClick: () => setActiveTab("orders") }, "View All →")
+                  ),
+                  orders.length === 0
+                    ? h("p", { style: { fontSize: "0.82rem", color: "#6b677e", margin: 0 } }, "No orders placed yet.")
+                    : h(
+                        "div",
+                        { style: { display: "flex", flexDirection: "column", gap: "8px" } },
+                        orders.slice(0, 5).map((o) =>
+                          h(
+                            "div",
+                            { key: o.id, style: { display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", padding: "8px 10px", borderRadius: "10px", border: "1px solid #e6e3ef", fontSize: "0.82rem" } },
+                            h("div", null, h("strong", null, o.id), " • ", h("span", { style: { color: "#6b677e" } }, o.district || "Tamil Nadu")),
+                            h("div", { style: { display: "flex", alignItems: "center", gap: "8px" } }, h("span", { className: getStatusBadgeClass(o.status) }, o.status), h("strong", null, formatInr(o.total)))
+                          )
+                        )
+                      )
+                ),
+                h(
+                  "section",
+                  { className: "section-card" },
+                  h(
+                    "div",
+                    { style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" } },
+                    h("h3", { className: "section-title", style: { margin: 0, fontSize: "1rem" } }, "Recent Garage IN / OUT"),
+                    h("button", { className: "btn-secondary", style: { fontSize: "0.76rem", padding: "5px 10px" }, onClick: () => setActiveTab("garage") }, "Monitor →")
+                  ),
+                  garageTransactions.length === 0
+                    ? h("p", { style: { fontSize: "0.82rem", color: "#6b677e", margin: 0 } }, "No IN / OUT transactions recorded yet.")
+                    : h(
+                        "div",
+                        { style: { display: "flex", flexDirection: "column", gap: "8px" } },
+                        garageTransactions.slice(0, 5).map((tx) =>
+                          h(
+                            "div",
+                            { key: tx.id, style: { display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", padding: "8px 10px", borderRadius: "10px", border: "1px solid #e6e3ef", fontSize: "0.8rem" } },
+                            h("div", null, h("strong", { style: { color: tx.action === "IN" ? "#059669" : "#7c3aed" } }, `[${tx.action}] `), h("strong", null, tx.garage_id), " — ", tx.product_title),
+                            h("span", { style: { color: "#6b677e", fontSize: "0.75rem" } }, formatDateTime(tx.action_time))
+                          )
+                        )
+                      )
+                )
+              )
             ),
 
             activeTab === "orders" &&
@@ -826,7 +920,7 @@
             activeTab === "products" &&
             h(
               "div",
-              { style: { display: "grid", gridTemplateColumns: "minmax(300px, 420px) 1fr", gap: "20px", alignItems: "start" } },
+              { className: "dash-split-grid" },
               h(
                 "section",
                 { className: "section-card" },
@@ -902,26 +996,99 @@
                     h(
                       "div",
                       { style: { background: "#faf9fd", border: "1px solid #e6e3ef", borderRadius: "10px", padding: "10px" } },
-                      h("label", { className: "field-label", style: { marginBottom: "6px" } }, "District-Wise Garage Stock (Independent Inventory)"),
+                      h("label", { className: "field-label", style: { marginBottom: "6px" } }, "District-Wise Garage Stock (All Districts)"),
                       h(
                         "div",
-                        { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" } },
-                        Object.keys(districtStockInputs).map((dist) =>
-                          h(
-                            "div",
-                            { key: dist },
-                            h("label", { style: { fontSize: "0.74rem", fontWeight: 600, color: "#373052", display: "block", marginBottom: "2px" } }, `${dist} Garage`),
-                            h("input", {
-                              type: "number",
-                              min: 0,
-                              max: 200,
-                              className: "form-input",
-                              style: { padding: "6px 8px" },
-                              value: districtStockInputs[dist],
-                              onChange: (e) => setDistrictStockInputs((prev) => ({ ...prev, [dist]: e.target.value }))
-                            })
-                          )
+                        { style: { display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" } },
+                        h(
+                          "select",
+                          {
+                            className: "form-input",
+                            style: { flex: "1 1 150px", padding: "7px 8px" },
+                            value: selectedStockDistrict,
+                            onChange: (e) => setSelectedStockDistrict(e.target.value)
+                          },
+                          Array.from(
+                            new Set([
+                              ...(window.SHOPHUNT_DATA.DELIVERY_LOCATIONS || []).map((loc) => loc.city.split("(")[0].trim()),
+                              ...garages.map((g) => g.district).filter(Boolean)
+                            ])
+                          ).map((dist) => h("option", { key: dist, value: dist }, `${dist} Garage`))
+                        ),
+                        h("input", {
+                          type: "number",
+                          min: 0,
+                          max: 500,
+                          className: "form-input",
+                          style: { width: "78px", padding: "7px 8px" },
+                          placeholder: "Qty",
+                          value: selectedStockQty,
+                          onChange: (e) => setSelectedStockQty(e.target.value)
+                        }),
+                        h(
+                          "button",
+                          {
+                            type: "button",
+                            className: "btn-secondary",
+                            style: { padding: "7px 10px", fontSize: "0.78rem", color: "#4f46e5" },
+                            onClick: () => {
+                              if (!selectedStockDistrict) return;
+                              setDistrictStockInputs((prev) => ({
+                                ...prev,
+                                [selectedStockDistrict]: String(Math.max(0, Number(selectedStockQty || 0)))
+                              }));
+                            }
+                          },
+                          "+ Set"
                         )
+                      ),
+                      h(
+                        "div",
+                        { style: { display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "8px" } },
+                        Object.entries(districtStockInputs)
+                          .filter(([, q]) => Number(q) > 0)
+                          .map(([dist, q]) =>
+                            h(
+                              "span",
+                              {
+                                key: dist,
+                                style: {
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "6px",
+                                  fontSize: "0.74rem",
+                                  fontWeight: 700,
+                                  padding: "3px 8px",
+                                  borderRadius: "999px",
+                                  background: "#eef2ff",
+                                  color: "#3730a3",
+                                  border: "1px solid #c7d2fe"
+                                }
+                              },
+                              `${dist} Garage: ${q}`,
+                              h(
+                                "button",
+                                {
+                                  type: "button",
+                                  onClick: () =>
+                                    setDistrictStockInputs((prev) => ({
+                                      ...prev,
+                                      [dist]: "0"
+                                    })),
+                                  style: {
+                                    border: "none",
+                                    background: "transparent",
+                                    color: "#4338ca",
+                                    fontWeight: 800,
+                                    cursor: "pointer",
+                                    padding: 0,
+                                    lineHeight: 1
+                                  }
+                                },
+                                "×"
+                              )
+                            )
+                          )
                       )
                     ),
                   h("label", { className: "field-label" }, "Highlights (one per line)"),
@@ -943,15 +1110,15 @@
                     .map((p) =>
                       h(
                         "div",
-                        { key: p.id, style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", border: "1px solid #e6e3ef", borderRadius: "12px", padding: "10px 12px", background: p.isHidden ? "#fafafa" : "#fff", opacity: p.isHidden ? 0.78 : 1 } },
+                        { key: p.id, style: { display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "10px", border: "1px solid #e6e3ef", borderRadius: "12px", padding: "10px 12px", background: p.isHidden ? "#fafafa" : "#fff", opacity: p.isHidden ? 0.78 : 1 } },
                         h(
                           "div",
-                          { style: { display: "flex", alignItems: "center", gap: "12px", minWidth: 0 } },
+                          { style: { display: "flex", alignItems: "center", gap: "12px", minWidth: 0, flex: "1 1 220px" } },
                           h(window.ProductArtwork, { type: p.artworkType, color: p.colors[0], size: 52, imageUrl: p.imageUrl }),
                           h(
                             "div",
                             { style: { minWidth: 0 } },
-                            h("div", { style: { fontWeight: 700, fontSize: "0.86rem", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "380px" } }, p.title),
+                            h("div", { style: { fontWeight: 700, fontSize: "0.86rem", wordBreak: "break-word" } }, p.title),
                             h(
                               "div",
                               { style: { fontSize: "0.78rem", color: "#6b677e", display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } },
@@ -1156,7 +1323,7 @@
             activeTab === "garages" &&
               h(
                 "div",
-                { style: { display: "grid", gridTemplateColumns: "minmax(280px, 380px) 1fr", gap: "18px", alignItems: "start" } },
+                { className: "dash-split-grid" },
                 h(
                   "section",
                   { className: "section-card" },
@@ -1230,7 +1397,7 @@
             activeTab === "incharges" &&
               h(
                 "div",
-                { style: { display: "grid", gridTemplateColumns: "minmax(280px, 380px) 1fr", gap: "18px", alignItems: "start" } },
+                { className: "dash-split-grid" },
                 h(
                   "section",
                   { className: "section-card" },

@@ -49,7 +49,7 @@
   }
 
   function GarageInchargeApp() {
-    const { ShopHuntMark, PackageIcon, CheckCircleIcon, ShieldIcon, TruckIcon, ClockIcon } = window.AMAZORA_ICONS;
+    const { ShopHuntMark, PackageIcon, CheckCircleIcon, ShieldIcon, TruckIcon, ClockIcon, MenuIcon } = window.AMAZORA_ICONS;
     const isSupa = Boolean(window.SHOPHUNT_SUPABASE && window.SHOPHUNT_SUPABASE.isConfigured());
 
     const [incharge, setIncharge] = useState(null);
@@ -59,6 +59,7 @@
     const [authLoading, setAuthLoading] = useState(false);
 
     const [activeTab, setActiveTab] = useState("out_orders");
+    const [sidebarOpen, setSidebarOpen] = useState(() => (typeof window !== "undefined" ? window.innerWidth > 860 : true));
     const [orders, setOrders] = useState([]);
     const [orderItemsMap, setOrderItemsMap] = useState({});
     const [units, setUnits] = useState([]);
@@ -235,15 +236,31 @@
           "div",
           { className: "navbar-main", style: { justifyContent: "space-between", flexWrap: "wrap", gap: "10px" } },
           h(
-            "a",
-            { href: "./index.html", className: "brand-logo", style: { textDecoration: "none" } },
-            h("img", {
-              src: "./assets/logo.png",
-              alt: "ShopHunt Garage",
-              style: { height: "32px", width: "auto", objectFit: "contain", borderRadius: "6px" },
-              onError: (e) => { e.currentTarget.style.display = "none"; }
-            }),
-            h("span", { className: "brand-wordmark" }, "Shop", h("span", null, "Hunt Garage"))
+            "div",
+            { style: { display: "flex", alignItems: "center", gap: "10px" } },
+            incharge &&
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: "dash-hamburger-btn",
+                  "aria-label": "Toggle garage menu",
+                  title: "Toggle Menu",
+                  onClick: () => setSidebarOpen((prev) => !prev)
+                },
+                h(MenuIcon, { size: 18 })
+              ),
+            h(
+              "a",
+              { href: "./index.html", className: "brand-logo", style: { textDecoration: "none" } },
+              h("img", {
+                src: "./assets/logo.png",
+                alt: "ShopHunt Garage",
+                style: { height: "32px", width: "auto", objectFit: "contain", borderRadius: "6px" },
+                onError: (e) => { e.currentTarget.style.display = "none"; }
+              }),
+              h("span", { className: "brand-wordmark" }, "Shop", h("span", null, "Hunt Garage"))
+            )
           ),
           h(
             "div",
@@ -263,12 +280,12 @@
               "section",
               { className: "section-card", style: { width: "min(440px, 100%)", padding: "26px" } },
               h("h2", { className: "section-title", style: { marginTop: 0 } }, h(ShieldIcon, { size: 18 }), " District Garage Incharge Login"),
-              h("p", { style: { fontSize: "0.82rem", color: "#6b677e", marginTop: 0, marginBottom: "16px" } }, "Sign in with your assigned District Garage Incharge username and password."),
+              h("p", { style: { fontSize: "0.82rem", color: "#6b677e", marginTop: 0, marginBottom: "16px" } }, "Sign in with your assigned District Garage Incharge email / username and password."),
               h(
                 "form",
                 { onSubmit: handleLogin },
-                h("label", { className: "field-label" }, "Username"),
-                h("input", { className: "form-input", required: true, style: { marginBottom: "10px" }, placeholder: "Enter incharge username", value: username, onChange: (e) => setUsername(e.target.value) }),
+                h("label", { className: "field-label" }, "Email or Username"),
+                h("input", { className: "form-input", required: true, style: { marginBottom: "10px" }, placeholder: "e.g. incharge.chennai@shophunt.in", value: username, onChange: (e) => setUsername(e.target.value) }),
                 h("label", { className: "field-label" }, "Password"),
                 h("input", { type: "password", className: "form-input", required: true, style: { marginBottom: "14px" }, placeholder: "Enter password", value: password, onChange: (e) => setPassword(e.target.value) }),
                 loginError && h("div", { style: { color: "#b91c1c", background: "#fef2f2", border: "1px solid #fecaca", padding: "8px 10px", borderRadius: "8px", fontSize: "0.8rem", fontWeight: 600, marginBottom: "12px" } }, loginError),
@@ -278,10 +295,10 @@
           )
         : h(
             "div",
-            { className: "dash-layout" },
+            { className: `dash-layout ${sidebarOpen ? "" : "sidebar-collapsed"}` },
             h(
               "aside",
-              { className: "dash-sidebar" },
+              { className: `dash-sidebar ${sidebarOpen ? "mobile-open" : ""}` },
               h(
                 "div",
                 { className: "dash-sidebar-profile" },
