@@ -43,6 +43,8 @@
 
     const [activeTab, setActiveTab] = useState("summary");
     const [orderStatusFilter, setOrderStatusFilter] = useState("ALL");
+    const [garageSubTab, setGarageSubTab] = useState("ALL");
+    const [garageHistFilter, setGarageHistFilter] = useState("ALL");
     const [newOrderAlert, setNewOrderAlert] = useState(null);
     const seenOrderIdsRef = React.useRef(null);
     const [sidebarOpen, setSidebarOpen] = useState(() => (typeof window !== "undefined" ? window.innerWidth > 860 : true));
@@ -654,13 +656,25 @@
               h(
                 "button",
                 {
+                  className: `dash-nav-btn ${activeTab === "garage_history" ? "active" : ""}`,
+                  onClick: () => {
+                    setActiveTab("garage_history");
+                    if (window.innerWidth <= 860) setSidebarOpen(false);
+                  }
+                },
+                h("span", { className: "dash-nav-left" }, h(ClockIcon, { size: 15 }), "My Garage IN / OUT History"),
+                h("span", { className: "dash-nav-count" }, myTransactions.length)
+              ),
+              h(
+                "button",
+                {
                   className: `dash-nav-btn ${activeTab === "history" ? "active" : ""}`,
                   onClick: () => {
                     setActiveTab("history");
                     if (window.innerWidth <= 860) setSidebarOpen(false);
                   }
                 },
-                h("span", { className: "dash-nav-left" }, h(ClockIcon, { size: 15 }), "My Deliveries"),
+                h("span", { className: "dash-nav-left" }, h(CheckCircleIcon, { size: 15 }), "My Deliveries"),
                 h("span", { className: "dash-nav-count" }, myRecentDeliveries.length)
               )
             ),
@@ -1110,81 +1124,152 @@
                       )
                 ),
 
-              // TAB 2: GARAGE PICKUPS & RETURNS INFO (ONLY INCHARGE CONFIRMS IN/OUT)
+              // TAB 2: GARAGE PICKUPS & RETURNS (WITH SUB-TABS LIKE MY ORDERS)
               activeTab === "garage" &&
+                (() => {
+                  const pickupOrders = myDistrictOrders.filter((o) => {
+                    const st = String(o.status || "").toLowerCase();
+                    return !st.includes("delivered") && !st.includes("cancel");
+                  });
+                  const returnOrders = myDistrictOrders.filter((o) => {
+                    const st = String(o.status || "").toLowerCase();
+                    return st.includes("cancel");
+                  });
+                  const shown =
+                    garageSubTab === "PICKUPS"
+                      ? pickupOrders
+                      : garageSubTab === "RETURNS"
+                      ? returnOrders
+                      : myDistrictOrders.filter((o) => o.status !== "Delivered");
+
+                  return h(
+                    "section",
+                    { className: "section-card" },
+                    h(
+                      "div",
+                      { className: "section-header", style: { flexWrap: "wrap", gap: "10px" } },
+                      h(
+                        "div",
+                        null,
+                        h("h2", { className: "section-title", style: { margin: 0 } }, `${deliveryUser.district} Garage Pickups & Returns`),
+                        h("div", { style: { fontSize: "0.78rem", color: "#6b677e", marginTop: "3px" } }, "Select Pickups or Returns below to view Unique Product IDs for Garage Incharge.")
+                      ),
+                      h(
+                        "div",
+                        { style: { display: "flex", gap: "6px", flexWrap: "wrap" } },
+                        [
+                          ["ALL", `All (${pickupOrders.length + returnOrders.length})`],
+                          ["PICKUPS", `Pickups (${pickupOrders.length})`],
+                          ["RETURNS", `Returns (${returnOrders.length})`]
+                        ].map(([k, lbl]) =>
+                          h("button", { key: k, type: "button", className: `cat-pill ${garageSubTab === k ? "active" : ""}`, onClick: () => setGarageSubTab(k) }, lbl)
+                        )
+                      )
+                    ),
+                    shown.length === 0
+                      ? h("p", { style: { color: "#6b677e", fontSize: "0.84rem", marginTop: "12px" } }, "No pickups or returns in this category.")
+                      : h(
+                          "div",
+                          { style: { display: "flex", flexDirection: "column", gap: "12px", marginTop: "14px" } },
+                          shown.map((o, idx) => {
+                            const ids = getOrderAssignedGarageIds(o);
+                            const isCanc = String(o.status || "").toLowerCase().includes("cancel");
+                            return h(
+                              "div",
+                              { key: o.id, style: { border: isCanc ? "1.5px solid #fecaca" : "1px solid #e6e3ef", borderRadius: "12px", padding: "14px 16px", background: isCanc ? "#fef2f2" : "#fff", fontSize: "0.83rem" } },
+                              h(
+                                "div",
+                                { style: { display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "6px" } },
+                                h(
+                                  "div",
+                                  { style: { display: "flex", alignItems: "center", gap: "8px" } },
+                                  h("span", { style: { width: "24px", height: "24px", borderRadius: "999px", background: isCanc ? "#fee2e2" : "#eef2ff", color: isCanc ? "#dc2626" : "#4f46e5", fontWeight: 800, fontSize: "0.78rem", display: "inline-flex", alignItems: "center", justifyContent: "center" } }, idx + 1),
+                                  h("strong", null, o.id)
+                                ),
+                                h("span", { className: getStatusBadgeClass(o.status) }, isCanc ? "RETURN IN TO GARAGE" : o.status)
+                              ),
+                              h("div", { style: { color: "#373052", marginBottom: "4px" } }, (o.items || []).map((it) => `${it.qty}x ${it.title}`).join(", ")),
+                              h("div", { style: { color: "#4f46e5", fontWeight: 700 } }, ids.length > 0 ? `Unique IDs: ${ids.join(", ")}` : "Unique IDs will be assigned by Garage Incharge")
+                            );
+                          })
+                        )
+                  );
+                })(),
+
+              // TAB 3: SEPARATE TAB — MY GARAGE IN / OUT HISTORY
+              activeTab === "garage_history" &&
+                (() => {
+                  const filteredTx = myTransactions.filter((tx) => {
+                    if (garageHistFilter === "ALL") return true;
+                    return tx.action === garageHistFilter;
+                  });
+                  return h(
+                    "section",
+                    { className: "section-card" },
+                    h(
+                      "div",
+                      { className: "section-header", style: { flexWrap: "wrap", gap: "10px" } },
+                      h(
+                        "div",
+                        null,
+                        h("h2", { className: "section-title", style: { margin: 0 } }, `My Garage IN / OUT History (${filteredTx.length})`),
+                        h("div", { style: { fontSize: "0.78rem", color: "#6b677e", marginTop: "3px" } }, "Complete history of products taken OUT from garage and returned IN by you.")
+                      ),
+                      h(
+                        "div",
+                        { style: { display: "flex", gap: "6px", flexWrap: "wrap" } },
+                        [
+                          ["ALL", `All (${myTransactions.length})`],
+                          ["OUT", `Taken OUT (${myOutCount})`],
+                          ["IN", `Returned IN (${myInCount})`]
+                        ].map(([k, lbl]) =>
+                          h("button", { key: k, type: "button", className: `cat-pill ${garageHistFilter === k ? "active" : ""}`, onClick: () => setGarageHistFilter(k) }, lbl)
+                        )
+                      )
+                    ),
+                    filteredTx.length === 0
+                      ? h("p", { style: { color: "#6b677e", fontSize: "0.84rem", marginTop: "12px" } }, "No IN / OUT history recorded yet.")
+                      : h(
+                          "div",
+                          { style: { display: "flex", flexDirection: "column", gap: "10px", marginTop: "14px" } },
+                          filteredTx.map((tx, idx) =>
+                            h(
+                              "div",
+                              { key: tx.id, style: { display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", border: "1px solid #e6e3ef", borderRadius: "12px", padding: "12px 14px", fontSize: "0.83rem", background: "#fff" } },
+                              h(
+                                "div",
+                                { style: { display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" } },
+                                h("span", { style: { width: "24px", height: "24px", borderRadius: "999px", background: tx.action === "IN" ? "#ecfdf5" : "#fff7ed", color: tx.action === "IN" ? "#059669" : "#ea580c", fontWeight: 800, fontSize: "0.78rem", display: "inline-flex", alignItems: "center", justifyContent: "center" } }, idx + 1),
+                                h("div", null, h("strong", { style: { color: tx.action === "IN" ? "#059669" : "#ea580c" } }, `[${tx.action}] `), h("strong", null, tx.garage_id), " — ", tx.product_title, tx.order_id ? ` (${tx.order_id})` : "")
+                              ),
+                              h("div", { style: { color: "#6b677e", fontSize: "0.78rem" } }, `${tx.delivery_boy_name || deliveryUser.name} • ${formatDateTime(tx.action_time)}`)
+                            )
+                          )
+                        )
+                  );
+                })(),
+
+              // TAB 4: MY RECENT DELIVERIES
+              activeTab === "history" &&
                 h(
                   "section",
                   { className: "section-card" },
-                  h("h2", { className: "section-title", style: { marginTop: 0 } }, `${deliveryUser.district} Garage Pickups & Returns`),
-                  h(
-                    "p",
-                    { style: { fontSize: "0.84rem", color: "#373052", marginTop: 0 } },
-                    "Only your District Garage Incharge can confirm physical Product OUT and Product IN transactions. Provide the Unique Product IDs below to the Incharge when collecting or returning items."
-                  ),
-                  h(
-                    "div",
-                    { style: { display: "flex", flexDirection: "column", gap: "10px", marginTop: "12px" } },
-                    myDistrictOrders
-                      .filter((o) => o.status !== "Delivered")
-                      .map((o) => {
-                        const ids = getOrderAssignedGarageIds(o);
-                        if (ids.length === 0) return null;
-                        const isCanc = String(o.status || "").toLowerCase().includes("cancel");
-                        return h(
-                          "div",
-                          { key: o.id, style: { border: "1px solid #e6e3ef", borderRadius: "10px", padding: "10px 12px", background: isCanc ? "#fef2f2" : "#fff", fontSize: "0.82rem" } },
-                          h("div", { style: { fontWeight: 700, marginBottom: "4px" } }, `${o.id} • ${isCanc ? "CANCELLED (Return IN to Garage)" : o.status}`),
-                          h("div", { style: { color: "#4f46e5", fontWeight: 700 } }, `Unique IDs: ${ids.join(", ")}`)
-                        );
-                      })
-                  )
-                ),
-
-              // TAB 3: MY RECENT DELIVERIES & MY IN/OUT HISTORY (SEPARATE TAB, ONLY THIS GUY)
-              activeTab === "history" &&
-                h(
-                  "div",
-                  { style: { display: "flex", flexDirection: "column", gap: "18px" } },
-                  h(
-                    "section",
-                    { className: "section-card" },
-                    h("h2", { className: "section-title", style: { marginTop: 0 } }, `My Recent Deliveries (${myRecentDeliveries.length})`),
-                    myRecentDeliveries.length === 0
-                      ? h("p", { style: { color: "#6b677e", fontSize: "0.84rem" } }, "No completed deliveries yet.")
-                      : h(
-                          "div",
-                          { style: { display: "flex", flexDirection: "column", gap: "10px" } },
-                          myRecentDeliveries.map((o) =>
-                            h(
-                              "div",
-                              { key: o.id, style: { border: "1px solid #d1fae5", borderRadius: "12px", padding: "12px", background: "#f0fdf4", fontSize: "0.82rem" } },
-                              h("div", { style: { display: "flex", justifyContent: "space-between", fontWeight: 700, marginBottom: "4px" } }, h("span", null, `${o.id} • ${formatInr(o.total)}`), h("span", { style: { color: "#059669" } }, `Delivered • ${formatDateTime(o.deliveredAt || o.createdAt)}`)),
-                              h("div", { style: { color: "#373052" } }, o.shippingTo),
-                              h("div", { style: { color: "#6b677e", marginTop: "2px" } }, (o.items || []).map((it) => `${it.qty}x ${it.title}`).join(", "))
-                            )
+                  h("h2", { className: "section-title", style: { marginTop: 0 } }, `My Recent Deliveries (${myRecentDeliveries.length})`),
+                  myRecentDeliveries.length === 0
+                    ? h("p", { style: { color: "#6b677e", fontSize: "0.84rem" } }, "No completed deliveries yet.")
+                    : h(
+                        "div",
+                        { style: { display: "flex", flexDirection: "column", gap: "10px" } },
+                        myRecentDeliveries.map((o, idx) =>
+                          h(
+                            "div",
+                            { key: o.id, style: { border: "1px solid #d1fae5", borderRadius: "12px", padding: "12px", background: "#f0fdf4", fontSize: "0.82rem" } },
+                            h("div", { style: { display: "flex", justifyContent: "space-between", fontWeight: 700, marginBottom: "4px" } }, h("span", null, `${idx + 1}. ${o.id} • ${formatInr(o.total)}`), h("span", { style: { color: "#059669" } }, `Delivered • ${formatDateTime(o.deliveredAt || o.createdAt)}`)),
+                            h("div", { style: { color: "#373052" } }, o.shippingTo),
+                            h("div", { style: { color: "#6b677e", marginTop: "2px" } }, (o.items || []).map((it) => `${it.qty}x ${it.title}`).join(", "))
                           )
                         )
-                  ),
-
-                  h(
-                    "section",
-                    { className: "section-card" },
-                    h("h2", { className: "section-title", style: { marginTop: 0 } }, `My Garage IN / OUT History (${myTransactions.length})`),
-                    myTransactions.length === 0
-                      ? h("p", { style: { color: "#6b677e", fontSize: "0.84rem" } }, "No IN / OUT work recorded by you yet.")
-                      : h(
-                          "div",
-                          { style: { display: "flex", flexDirection: "column", gap: "8px" } },
-                          myTransactions.map((tx) =>
-                            h(
-                              "div",
-                              { key: tx.id, style: { display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "8px", border: "1px solid #e6e3ef", borderRadius: "10px", padding: "10px 12px", fontSize: "0.82rem", background: "#fff" } },
-                              h("div", null, h("strong", { style: { color: tx.action === "IN" ? "#059669" : "#ea580c" } }, `[${tx.action}] `), h("strong", null, tx.garage_id), " — ", tx.product_title, tx.order_id ? ` (${tx.order_id})` : ""),
-                              h("div", { style: { color: "#6b677e" } }, `${tx.delivery_boy_name || deliveryUser.name} • ${formatDateTime(tx.action_time)}`)
-                            )
-                          )
-                        )
-                  )
+                      )
                 )
             )
           )
