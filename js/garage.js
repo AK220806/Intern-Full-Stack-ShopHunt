@@ -72,6 +72,9 @@
 
     const [outIdInputs, setOutIdInputs] = useState({});
     const [inIdInputs, setInIdInputs] = useState({});
+    const [orderFilter, setOrderFilter] = useState("ALL");
+    const [quickCodeInput, setQuickCodeInput] = useState("");
+    const [quickOrderInput, setQuickOrderInput] = useState("");
     const [banner, setBanner] = useState(null);
 
     function notify(msg, isError = false) {
@@ -247,8 +250,61 @@
       await loadGarageData();
     }
 
+    async function handleQuickUnitAction(actionType, unitObj) {
+      const code = ((unitObj && unitObj.garage_id) || quickCodeInput || "").trim().toUpperCase();
+      if (!code) {
+        notify("Enter or scan a Unique Product ID (e.g. SH-NK-10001).", true);
+        return;
+      }
+      const targetOrder = quickOrderInput.trim() || (unitObj && unitObj.assigned_order_id) || "DIRECT";
+      setLoading(true);
+      const res =
+        actionType === "OUT"
+          ? await window.SHOPHUNT_SUPABASE.inchargeConfirmOut({
+              orderId: targetOrder,
+              garageIds: [code],
+              incharge,
+              deliveryBoyName: `${incharge.district} Delivery Partner`
+            })
+          : await window.SHOPHUNT_SUPABASE.inchargeConfirmIn({
+              orderId: targetOrder,
+              garageIds: [code],
+              incharge
+            });
+      setLoading(false);
+      if (!res.ok) {
+        notify(res.error || `${actionType} failed`, true);
+        return;
+      }
+      if (!unitObj) {
+        setQuickCodeInput("");
+        setQuickOrderInput("");
+      }
+      notify(`Confirmed ${actionType} for Unique Code ${code}!`);
+      await loadGarageData();
+    }
+
     const totalIn = districtUnits.filter((u) => u.status === "IN").length;
     const totalOut = districtUnits.filter((u) => u.status === "OUT").length;
+    const outUnitsList = useMemo(() => districtUnits.filter((u) => u.status === "OUT"), [districtUnits]);
+    const quickMatchedUnit = useMemo(() => {
+      const q = quickCodeInput.trim().toUpperCase();
+      if (!q) return null;
+      return districtUnits.find((u) => u.garage_id.toUpperCase() === q) || units.find((u) => u.garage_id.toUpperCase() === q) || null;
+    }, [quickCodeInput, districtUnits, units]);
+
+    const filteredAllDistrictOrders = useMemo(() => {
+      if (orderFilter === "ALL") return districtOrders;
+      return districtOrders.filter((o) => {
+        const st = String(o.status || "").toLowerCase();
+        if (orderFilter === "PENDING") return !st.includes("cancel") && !st.includes("delivered") && !st.includes("collected") && !st.includes("out for delivery");
+        if (orderFilter === "OUT") return st.includes("collected");
+        if (orderFilter === "OFD") return st.includes("out for delivery");
+        if (orderFilter === "DELIVERED") return st.includes("delivered");
+        if (orderFilter === "CANCELLED") return st.includes("cancel");
+        return true;
+      });
+    }, [districtOrders, orderFilter]);
 
     return h(
       "div",
@@ -337,10 +393,12 @@
                 h("div", { style: { fontSize: "0.76rem", color: "#059669", fontWeight: 700, marginTop: "2px" } }, (incharge.garage && incharge.garage.name) || `${incharge.district} Garage`),
                 h("div", { style: { fontSize: "0.73rem", color: "#6b677e", marginTop: "2px" } }, `District: ${incharge.district}`)
               ),
-              h("button", { className: `dash-nav-btn ${activeTab === "out_orders" ? "active" : ""}`, onClick: () => setActiveTab("out_orders") }, h("span", { className: "dash-nav-left" }, h(TruckIcon, { size: 15 }), "Pending Product OUT"), h("span", { className: "dash-nav-count" }, pendingOutOrders.length)),
-              h("button", { className: `dash-nav-btn ${activeTab === "in_returns" ? "active" : ""}`, onClick: () => setActiveTab("in_returns") }, h("span", { className: "dash-nav-left" }, h(PackageIcon, { size: 15 }), "Cancelled Returns IN"), h("span", { className: "dash-nav-count" }, cancelledReturnOrders.length)),
-              h("button", { className: `dash-nav-btn ${activeTab === "inventory" ? "active" : ""}`, onClick: () => setActiveTab("inventory") }, h("span", { className: "dash-nav-left" }, h(ShieldIcon, { size: 15 }), "Garage Inventory"), h("span", { className: "dash-nav-count" }, totalIn)),
-              h("button", { className: `dash-nav-btn ${activeTab === "history" ? "active" : ""}`, onClick: () => setActiveTab("history") }, h("span", { className: "dash-nav-left" }, h(ClockIcon, { size: 15 }), "IN / OUT History"), h("span", { className: "dash-nav-count" }, districtTransactions.length))
+              h("button", { className: `dash-nav-btn ${activeTab === "out_orders" ? "active" : ""}`, onClick: () => { setActiveTab("out_orders"); if (window.innerWidth <= 860) setSidebarOpen(false); } }, h("span", { className: "dash-nav-left" }, h(TruckIcon, { size: 15 }), "Pending Product OUT"), h("span", { className: "dash-nav-count" }, pendingOutOrders.length)),
+              h("button", { className: `dash-nav-btn ${activeTab === "all_orders" ? "active" : ""}`, onClick: () => { setActiveTab("all_orders"); if (window.innerWidth <= 860) setSidebarOpen(false); } }, h("span", { className: "dash-nav-left" }, h(PackageIcon, { size: 15 }), "Customer Orders"), h("span", { className: "dash-nav-count" }, districtOrders.length)),
+              h("button", { className: `dash-nav-btn ${activeTab === "quick_scan" ? "active" : ""}`, onClick: () => { setActiveTab("quick_scan"); if (window.innerWidth <= 860) setSidebarOpen(false); } }, h("span", { className: "dash-nav-left" }, h(ShieldIcon, { size: 15 }), "Code OUT / Return IN"), h("span", { className: "dash-nav-count" }, totalOut)),
+              h("button", { className: `dash-nav-btn ${activeTab === "in_returns" ? "active" : ""}`, onClick: () => { setActiveTab("in_returns"); if (window.innerWidth <= 860) setSidebarOpen(false); } }, h("span", { className: "dash-nav-left" }, h(PackageIcon, { size: 15 }), "Cancelled Returns IN"), h("span", { className: "dash-nav-count" }, cancelledReturnOrders.length)),
+              h("button", { className: `dash-nav-btn ${activeTab === "inventory" ? "active" : ""}`, onClick: () => { setActiveTab("inventory"); if (window.innerWidth <= 860) setSidebarOpen(false); } }, h("span", { className: "dash-nav-left" }, h(ShieldIcon, { size: 15 }), "Total Available Stock"), h("span", { className: "dash-nav-count" }, totalIn)),
+              h("button", { className: `dash-nav-btn ${activeTab === "history" ? "active" : ""}`, onClick: () => { setActiveTab("history"); if (window.innerWidth <= 860) setSidebarOpen(false); } }, h("span", { className: "dash-nav-left" }, h(ClockIcon, { size: 15 }), "IN / OUT History"), h("span", { className: "dash-nav-count" }, districtTransactions.length))
             ),
 
             h(
@@ -472,6 +530,133 @@
                           );
                         })
                       )
+                ),
+
+              activeTab === "all_orders" &&
+                h(
+                  "section",
+                  { className: "section-card" },
+                  h(
+                    "div",
+                    { className: "section-header", style: { flexWrap: "wrap", gap: "10px" } },
+                    h("h2", { className: "section-title", style: { margin: 0 } }, `${incharge.district} Customer Orders (${filteredAllDistrictOrders.length})`),
+                    h(
+                      "div",
+                      { style: { display: "flex", gap: "6px", flexWrap: "wrap" } },
+                      [
+                        ["ALL", "All"],
+                        ["PENDING", "Pending / Confirmed"],
+                        ["OUT", "Collected (OUT)"],
+                        ["OFD", "Out for Delivery"],
+                        ["DELIVERED", "Delivered"],
+                        ["CANCELLED", "Cancelled"]
+                      ].map(([k, lbl]) =>
+                        h("button", { key: k, type: "button", className: `cat-pill ${orderFilter === k ? "active" : ""}`, onClick: () => setOrderFilter(k) }, lbl)
+                      )
+                    )
+                  ),
+                  filteredAllDistrictOrders.length === 0
+                    ? h("p", { style: { color: "#6b677e", fontSize: "0.84rem" } }, `No orders found for ${incharge.district} under this filter.`)
+                    : h(
+                        "div",
+                        { style: { display: "flex", flexDirection: "column", gap: "12px", marginTop: "12px" } },
+                        filteredAllDistrictOrders.map((order) => {
+                          const assignedIds = (orderItemsMap[order.id] || []).flatMap((ri) => (Array.isArray(ri.garage_ids) ? ri.garage_ids : []));
+                          return h(
+                            "div",
+                            { key: order.id, style: { border: "1px solid #e6e3ef", borderRadius: "12px", padding: "14px", background: "#fff" } },
+                            h(
+                              "div",
+                              { style: { display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "6px" } },
+                              h("div", null, h("strong", null, order.id), " • ", h("span", { style: { fontSize: "0.8rem", color: "#6b677e" } }, formatDateTime(order.createdAt || order.date))),
+                              h("div", { style: { display: "flex", gap: "8px", alignItems: "center" } }, h("span", { className: "sh-status-badge sh-status-confirmed" }, order.status), h("strong", null, `₹${Number(order.total || 0).toLocaleString("en-IN")}`))
+                            ),
+                            h("div", { style: { fontSize: "0.82rem", color: "#373052", marginBottom: "4px" } }, h("strong", null, "Customer: "), order.shippingTo, order.customerPhone ? ` • Phone: ${order.customerPhone}` : ""),
+                            h("div", { style: { fontSize: "0.82rem", marginBottom: "8px" } }, h("strong", null, "Items: "), (order.items || []).map((it) => `${it.qty}x ${it.title}`).join(", ")),
+                            assignedIds.length > 0 &&
+                              h(
+                                "div",
+                                { style: { display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" } },
+                                assignedIds.map((gid) => renderBarcodeVisual(gid)),
+                                h(
+                                  "a",
+                                  {
+                                    href:
+                                      order.mapUrl ||
+                                      (order.customerLat && order.customerLng
+                                        ? `https://www.google.com/maps/search/?api=1&query=${order.customerLat},${order.customerLng}`
+                                        : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(order.shippingTo || "")}`),
+                                    target: "_blank",
+                                    rel: "noopener noreferrer",
+                                    className: "btn-secondary",
+                                    style: { textDecoration: "none", fontSize: "0.75rem", color: "#059669" }
+                                  },
+                                  "📍 Customer Map"
+                                )
+                              )
+                          );
+                        })
+                      )
+                ),
+
+              activeTab === "quick_scan" &&
+                h(
+                  "div",
+                  { style: { display: "flex", flexDirection: "column", gap: "18px" } },
+                  h(
+                    "section",
+                    { className: "section-card" },
+                    h("h2", { className: "section-title", style: { marginTop: 0 } }, "Quick Code Lookup — Product OUT or Return IN"),
+                    h("p", { style: { fontSize: "0.82rem", color: "#6b677e", marginTop: 0 } }, "When the delivery partner asks for a product or returns a unit, enter the Unique Code (e.g. SH-NK-10001) to inspect and mark OUT or IN."),
+                    h(
+                      "div",
+                      { style: { display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "12px" } },
+                      h("input", { className: "form-input", style: { flex: 1, minWidth: "200px" }, placeholder: "Enter Unique Product Code (SH-...)", value: quickCodeInput, onChange: (e) => setQuickCodeInput(e.target.value.toUpperCase()) }),
+                      h("input", { className: "form-input", style: { width: "180px" }, placeholder: "Order ID (optional)", value: quickOrderInput, onChange: (e) => setQuickOrderInput(e.target.value) }),
+                      h("button", { type: "button", className: "btn-primary-cta", style: { width: "auto", background: "#7c3aed" }, onClick: () => handleQuickUnitAction("OUT") }, "Mark OUT"),
+                      h("button", { type: "button", className: "btn-primary-cta", style: { width: "auto", background: "#059669" }, onClick: () => handleQuickUnitAction("IN") }, "Mark IN (Return)")
+                    ),
+                    quickMatchedUnit &&
+                      h(
+                        "div",
+                        { style: { border: "1px solid #ddd6fe", background: "#f5f3ff", borderRadius: "12px", padding: "12px", fontSize: "0.83rem" } },
+                        h("div", { style: { fontWeight: 700, marginBottom: "4px" } }, `${quickMatchedUnit.garage_id} — ${quickMatchedUnit.product_title}`),
+                        h("div", null, `Status: `, h("strong", null, quickMatchedUnit.status), ` • District: ${quickMatchedUnit.district || incharge.district}${quickMatchedUnit.assigned_order_id ? ` • Order: ${quickMatchedUnit.assigned_order_id}` : ""}`)
+                      )
+                  ),
+                  h(
+                    "section",
+                    { className: "section-card" },
+                    h("h2", { className: "section-title", style: { marginTop: 0 } }, `Products Currently OUT (${outUnitsList.length}) — Return Back IN`),
+                    outUnitsList.length === 0
+                      ? h("p", { style: { color: "#6b677e", fontSize: "0.84rem" } }, "No products are currently OUT from this garage.")
+                      : h(
+                          "div",
+                          { style: { display: "flex", flexDirection: "column", gap: "10px" } },
+                          outUnitsList.map((u) =>
+                            h(
+                              "div",
+                              { key: u.garage_id, style: { display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", border: "1px solid #e6e3ef", borderRadius: "12px", padding: "10px 14px", background: "#fff" } },
+                              h(
+                                "div",
+                                { style: { display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" } },
+                                renderBarcodeVisual(u.garage_id),
+                                h(
+                                  "div",
+                                  null,
+                                  h("div", { style: { fontWeight: 700, fontSize: "0.88rem" } }, u.product_title),
+                                  h("div", { style: { fontSize: "0.78rem", color: "#6b677e" } }, `Order: ${u.assigned_order_id || "DIRECT"} • Delivery Boy: ${u.delivery_boy_name || "Assigned"}`)
+                                )
+                              ),
+                              h(
+                                "button",
+                                { type: "button", className: "btn-primary-cta", style: { width: "auto", background: "#059669", padding: "7px 14px", fontSize: "0.78rem" }, onClick: () => handleQuickUnitAction("IN", u) },
+                                "Confirm Return IN"
+                              )
+                            )
+                          )
+                        )
+                  )
                 ),
 
               activeTab === "in_returns" &&
