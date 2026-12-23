@@ -42,6 +42,9 @@
     const [loginError, setLoginError] = useState("");
 
     const [activeTab, setActiveTab] = useState("summary");
+    const [orderStatusFilter, setOrderStatusFilter] = useState("ALL");
+    const [newOrderAlert, setNewOrderAlert] = useState(null);
+    const seenOrderIdsRef = React.useRef(null);
     const [sidebarOpen, setSidebarOpen] = useState(() => (typeof window !== "undefined" ? window.innerWidth > 860 : true));
     const [expandedOrders, setExpandedOrders] = useState({});
     const [orders, setOrders] = useState([]);
@@ -133,6 +136,46 @@
       if (!deliveryUser) return [];
       return orders.filter((o) => matchesPartnerDistrict(o, deliveryUser));
     }, [orders, deliveryUser]);
+
+    useEffect(() => {
+      if (!deliveryUser || myDistrictOrders.length === 0) return;
+      const currentIds = new Set(myDistrictOrders.map((o) => o.id));
+      if (seenOrderIdsRef.current === null) {
+        seenOrderIdsRef.current = currentIds;
+        return;
+      }
+      const brandNew = myDistrictOrders.filter((o) => !seenOrderIdsRef.current.has(o.id));
+      if (brandNew.length > 0) {
+        setNewOrderAlert(brandNew);
+      }
+      seenOrderIdsRef.current = currentIds;
+    }, [myDistrictOrders, deliveryUser]);
+
+    const statusCounts = useMemo(() => {
+      const counts = { ALL: myDistrictOrders.length, PENDING: 0, TAKEN: 0, OFD: 0, DELIVERED: 0, CANCELLED: 0 };
+      myDistrictOrders.forEach((o) => {
+        const s = String(o.status || "").toLowerCase();
+        if (s.includes("cancel")) counts.CANCELLED++;
+        else if (s.includes("delivered")) counts.DELIVERED++;
+        else if (s.includes("out for delivery")) counts.OFD++;
+        else if (s.includes("collected")) counts.TAKEN++;
+        else counts.PENDING++;
+      });
+      return counts;
+    }, [myDistrictOrders]);
+
+    const visibleDistrictOrders = useMemo(() => {
+      if (orderStatusFilter === "ALL") return myDistrictOrders;
+      return myDistrictOrders.filter((o) => {
+        const s = String(o.status || "").toLowerCase();
+        if (orderStatusFilter === "CANCELLED") return s.includes("cancel");
+        if (orderStatusFilter === "DELIVERED") return s.includes("delivered");
+        if (orderStatusFilter === "OFD") return s.includes("out for delivery");
+        if (orderStatusFilter === "TAKEN") return s.includes("collected");
+        if (orderStatusFilter === "PENDING") return !s.includes("cancel") && !s.includes("delivered") && !s.includes("out for delivery") && !s.includes("collected");
+        return true;
+      });
+    }, [myDistrictOrders, orderStatusFilter]);
 
     const myDistrictOrderIdSet = useMemo(
       () => new Set(myDistrictOrders.map((o) => o.id)),
@@ -626,6 +669,56 @@
             h(
               "main",
               { className: "dash-content" },
+              newOrderAlert &&
+                newOrderAlert.length > 0 &&
+                h(
+                  "div",
+                  { className: "backdrop", role: "alertdialog", "aria-modal": "true", style: { zIndex: 9999 } },
+                  h(
+                    "div",
+                    { className: "modal-card compact", style: { width: "min(440px, 100%)", padding: "22px", border: "2px solid #db2777" } },
+                    h("div", { style: { fontSize: "0.74rem", fontWeight: 800, color: "#db2777", letterSpacing: "0.06em", textTransform: "uppercase" } }, "🔔 IMPORTANT • NEW ORDER ALERT"),
+                    h("h3", { style: { margin: "6px 0 8px", fontSize: "1.15rem", color: "#18122b" } }, `${newOrderAlert.length} New Order${newOrderAlert.length > 1 ? "s" : ""} Assigned to ${deliveryUser.district}!`),
+                    h(
+                      "div",
+                      { style: { display: "flex", flexDirection: "column", gap: "8px", marginBottom: "16px" } },
+                      newOrderAlert.map((no) =>
+                        h(
+                          "div",
+                          { key: no.id, style: { padding: "10px 12px", borderRadius: "10px", background: "#fdf2f8", border: "1px solid #fbcfe8", fontSize: "0.84rem" } },
+                          h("div", { style: { fontWeight: 800 } }, `${no.id} • ${formatInr(no.total)}`),
+                          h("div", { style: { color: "#6b677e", fontSize: "0.78rem", marginTop: "2px" } }, no.shippingTo)
+                        )
+                      )
+                    ),
+                    h(
+                      "div",
+                      { style: { display: "flex", gap: "8px" } },
+                      h(
+                        "button",
+                        {
+                          type: "button",
+                          className: "btn-primary-cta",
+                          onClick: () => {
+                            setOrderStatusFilter("PENDING");
+                            setActiveTab("orders");
+                            setNewOrderAlert(null);
+                          }
+                        },
+                        "View New Order(s)"
+                      ),
+                      h(
+                        "button",
+                        {
+                          type: "button",
+                          className: "btn-secondary",
+                          onClick: () => setNewOrderAlert(null)
+                        },
+                        "Dismiss"
+                      )
+                    )
+                  )
+                ),
               toast &&
                 h(
                   "div",
@@ -660,10 +753,29 @@
                     h(
                       "div",
                       { className: "dash-stat-grid", style: { marginBottom: 0 } },
-                      h("div", { className: "dash-stat-card" }, h("div", { className: "dash-stat-label" }, "Pending Products"), h("div", { className: "dash-stat-val", style: { color: "#4f46e5" } }, myPendingProductCount)),
-                      h("div", { className: "dash-stat-card" }, h("div", { className: "dash-stat-label" }, "Out for Delivery"), h("div", { className: "dash-stat-val", style: { color: "#db2777" } }, myDistrictOrders.filter((o) => o.status === "Out for Delivery").length)),
-                      h("div", { className: "dash-stat-card" }, h("div", { className: "dash-stat-label" }, "Delivered Orders"), h("div", { className: "dash-stat-val", style: { color: "#059669" } }, myRecentDeliveries.length)),
-                      h("div", { className: "dash-stat-card" }, h("div", { className: "dash-stat-label" }, "Garage OUT / IN"), h("div", { className: "dash-stat-val", style: { color: "#ea580c" } }, `${myOutCount} / ${myInCount}`))
+                      [
+                        ["PENDING", "New / Pending", statusCounts.PENDING, "#4f46e5"],
+                        ["TAKEN", "Taken from Garage", statusCounts.TAKEN, "#7c3aed"],
+                        ["OFD", "Out for Delivery", statusCounts.OFD, "#db2777"],
+                        ["DELIVERED", "Delivered", statusCounts.DELIVERED, "#059669"],
+                        ["CANCELLED", "Cancelled", statusCounts.CANCELLED, "#dc2626"]
+                      ].map(([key, label, count, color]) =>
+                        h(
+                          "button",
+                          {
+                            key,
+                            type: "button",
+                            className: "dash-stat-card",
+                            style: { textAlign: "left", cursor: "pointer" },
+                            onClick: () => {
+                              setOrderStatusFilter(key);
+                              setActiveTab("orders");
+                            }
+                          },
+                          h("div", { className: "dash-stat-label" }, label),
+                          h("div", { className: "dash-stat-val", style: { color } }, count)
+                        )
+                      )
                     )
                   ),
                   h(
@@ -747,21 +859,44 @@
                     h(
                       "div",
                       null,
-                      h("h2", { className: "section-title", style: { margin: 0 } }, `${deliveryUser.district} District Orders (${myDistrictOrders.length})`),
-                      h("div", { style: { fontSize: "0.78rem", color: "#6b677e", marginTop: "3px" } }, "Tap 'Show Full Details' on any order to view full products, addresses & Garage IDs.")
+                      h("h2", { className: "section-title", style: { margin: 0 } }, `${deliveryUser.district} Orders (${visibleDistrictOrders.length})`),
+                      h("div", { style: { fontSize: "0.78rem", color: "#6b677e", marginTop: "3px" } }, "Tap any status below to filter, or tap 'View Full Details' on an order.")
+                    ),
+                    h(
+                      "div",
+                      { style: { display: "flex", gap: "6px", flexWrap: "wrap" } },
+                      [
+                        ["ALL", `All (${statusCounts.ALL})`],
+                        ["PENDING", `Pending (${statusCounts.PENDING})`],
+                        ["TAKEN", `Taken from Garage (${statusCounts.TAKEN})`],
+                        ["OFD", `Out for Delivery (${statusCounts.OFD})`],
+                        ["DELIVERED", `Delivered (${statusCounts.DELIVERED})`],
+                        ["CANCELLED", `Cancelled (${statusCounts.CANCELLED})`]
+                      ].map(([key, lbl]) =>
+                        h(
+                          "button",
+                          {
+                            key,
+                            type: "button",
+                            className: `cat-pill ${orderStatusFilter === key ? "active" : ""}`,
+                            onClick: () => setOrderStatusFilter(key)
+                          },
+                          lbl
+                        )
+                      )
                     )
                   ),
-                  myDistrictOrders.length === 0
+                  visibleDistrictOrders.length === 0
                     ? h(
                         "div",
                         { className: "empty-state", style: { marginTop: "12px" } },
                         h("h3", null, `No orders found for ${deliveryUser.district}`),
-                        h("p", null, `Customer orders placed for ${deliveryUser.district} will appear here automatically.`)
+                        h("p", null, "Orders matching this status will appear here automatically.")
                       )
                     : h(
                         "div",
                         { style: { display: "flex", flexDirection: "column", gap: "18px", marginTop: "16px" } },
-                        myDistrictOrders.map((order) => {
+                        visibleDistrictOrders.map((order) => {
                           const isDelivered = order.status === "Delivered";
                           const isCancelled = order.status === "Cancelled";
                           const isCollected = String(order.status || "").toLowerCase().includes("collected");

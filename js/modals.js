@@ -627,7 +627,31 @@
     const districtShipping = window.SHOPHUNT_DATA.getDeliveryCharge(city || street, totals.subtotal);
     const finalTotal = Math.max(0, totals.subtotal - (totals.discount || 0) + districtShipping + totals.estimatedTax);
 
+    function lookupPinForCity(cityText) {
+      const q = String(cityText || "").trim().toLowerCase();
+      if (!q || !window.SHOPHUNT_DATA || !Array.isArray(window.SHOPHUNT_DATA.DELIVERY_LOCATIONS)) return "";
+      const match = window.SHOPHUNT_DATA.DELIVERY_LOCATIONS.find((loc) => {
+        const c = loc.city.toLowerCase();
+        return c === q || c.startsWith(q) || q.includes(c.split("(")[0].trim());
+      });
+      return match ? match.zip : "";
+    }
+
+    function handleCityChange(val) {
+      setCity(val);
+      setStep1Error("");
+      const autoPin = lookupPinForCity(val);
+      if (autoPin) {
+        setZip(autoPin);
+      }
+    }
+
     function handleEnableLiveLocation() {
+      if (locating) return;
+      if (gpsCoords) {
+        setLocMsg(`Live location already active (${gpsCoords.lat}, ${gpsCoords.lng}).`);
+        return;
+      }
       if (!navigator.geolocation) {
         setLocMsg("Geolocation is not supported by your browser.");
         return;
@@ -649,17 +673,18 @@
               const cleanCity = detectedCity.replace(/\s+district$/i, "").trim();
               if (road && !street.trim()) setStreet(road);
               if (cleanCity) setCity(cleanCity);
-              if (addr.postcode) setZip(String(addr.postcode).replace(/\D/g, "").slice(0, 6));
+              const post = addr.postcode ? String(addr.postcode).replace(/\D/g, "").slice(0, 6) : lookupPinForCity(cleanCity);
+              if (post) setZip(post);
             }
           } catch (e) {}
           setLocating(false);
           setLocMsg(`Live location captured (${lat}, ${lng}) — will be shared with Delivery & Garage.`);
         },
-        (err) => {
+        () => {
           setLocating(false);
           setLocMsg("Location permission denied or unavailable. You can still enter your address manually.");
         },
-        { enableHighAccuracy: true, timeout: 10000 }
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 300000 }
       );
     }
 
@@ -811,8 +836,8 @@
               h(
                 "div",
                 { className: "form-grid-2", style: { marginBottom: "14px" } },
-                h("div", null, h("label", { className: "field-label" }, "City (Tamil Nadu, India)"), h("input", { className: "form-input", placeholder: "Enter City / District (e.g. Madurai)", value: city, onChange: (e) => { setCity(e.target.value); setStep1Error(""); } })),
-                h("div", null, h("label", { className: "field-label" }, "PIN Code"), h("input", { className: "form-input", placeholder: "Enter 6-digit PIN Code", value: zip, onChange: (e) => { setZip(e.target.value.replace(/\D/g, "").slice(0, 6)); setStep1Error(""); } }))
+                h("div", null, h("label", { className: "field-label" }, "City (Tamil Nadu, India)"), h("input", { className: "form-input", placeholder: "Enter City / District (e.g. Madurai)", value: city, onChange: (e) => handleCityChange(e.target.value) })),
+                h("div", null, h("label", { className: "field-label" }, "PIN Code (Auto-filled from City)"), h("input", { className: "form-input", placeholder: "Enter 6-digit PIN Code", value: zip, onChange: (e) => { setZip(e.target.value.replace(/\D/g, "").slice(0, 6)); setStep1Error(""); } }))
               ),
               h("label", { className: "field-label" }, "Delivery Method"),
               h(
