@@ -799,7 +799,7 @@
                           myDistrictOrders
                             .filter((o) => o.status !== "Delivered" && o.status !== "Cancelled")
                             .slice(0, 6)
-                            .map((o) => {
+                            .map((o, idx) => {
                               const firstItem = (o.items || [])[0];
                               const extraCount = Math.max(0, (o.items || []).length - 1);
                               return h(
@@ -820,9 +820,14 @@
                                 },
                                 h(
                                   "div",
-                                  null,
-                                  h("div", { style: { fontWeight: 700, fontSize: "0.86rem" } }, `${o.id} • ${formatInr(o.total)}`),
-                                  h("div", { style: { fontSize: "0.78rem", color: "#6b677e", marginTop: "2px" } }, firstItem ? `${firstItem.qty}x ${firstItem.title}${extraCount > 0 ? ` (+${extraCount} more)` : ""}` : "Order Items")
+                                  { style: { display: "flex", alignItems: "center", gap: "10px" } },
+                                  h("span", { style: { width: "26px", height: "26px", borderRadius: "999px", background: "#eef2ff", color: "#4f46e5", fontWeight: 800, fontSize: "0.8rem", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 } }, idx + 1),
+                                  h(
+                                    "div",
+                                    null,
+                                    h("div", { style: { fontWeight: 700, fontSize: "0.86rem" } }, `${o.id} • ${formatInr(o.total)}`),
+                                    h("div", { style: { fontSize: "0.78rem", color: "#6b677e", marginTop: "2px" } }, firstItem ? `${firstItem.qty}x ${firstItem.title}${extraCount > 0 ? ` (+${extraCount} more)` : ""}` : "Order Items")
+                                  )
                                 ),
                                 h(
                                   "div",
@@ -896,7 +901,7 @@
                     : h(
                         "div",
                         { style: { display: "flex", flexDirection: "column", gap: "18px", marginTop: "16px" } },
-                        visibleDistrictOrders.map((order) => {
+                        visibleDistrictOrders.map((order, idx) => {
                           const isDelivered = order.status === "Delivered";
                           const isCancelled = order.status === "Cancelled";
                           const isCollected = String(order.status || "").toLowerCase().includes("collected");
@@ -922,13 +927,14 @@
                                 boxShadow: "0 2px 8px rgba(24, 18, 43, 0.04)"
                               }
                             },
-                            // Clean Top Row: Order ID, Amount, Status
+                            // Clean Top Row: Number Badge, Order ID, Amount, Status
                             h(
                               "div",
                               { style: { display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "10px" } },
                               h(
                                 "div",
                                 { style: { display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" } },
+                                h("span", { style: { width: "28px", height: "28px", borderRadius: "999px", background: "linear-gradient(135deg, #4f46e5 0%, #db2777 100%)", color: "#fff", fontWeight: 800, fontSize: "0.84rem", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 } }, idx + 1),
                                 h("strong", { style: { fontSize: "1rem", color: "#18122b" } }, order.id),
                                 h("span", { style: { fontSize: "0.86rem", fontWeight: 700, color: "#4f46e5" } }, formatInr(order.total))
                               ),

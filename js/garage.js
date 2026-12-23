@@ -73,6 +73,11 @@
     const [outIdInputs, setOutIdInputs] = useState({});
     const [inIdInputs, setInIdInputs] = useState({});
     const [orderFilter, setOrderFilter] = useState("ALL");
+    const [pendingOutSearch, setPendingOutSearch] = useState("");
+    const [allOrdersSearch, setAllOrdersSearch] = useState("");
+    const [outUnitsSearch, setOutUnitsSearch] = useState("");
+    const [cancelledSearch, setCancelledSearch] = useState("");
+    const [historySearch, setHistorySearch] = useState("");
     const [quickCodeInput, setQuickCodeInput] = useState("");
     const [quickOrderInput, setQuickOrderInput] = useState("");
     const [banner, setBanner] = useState(null);
@@ -469,13 +474,31 @@
                 h(
                   "section",
                   { className: "section-card" },
-                  h("h2", { className: "section-title", style: { marginTop: 0 } }, `Pending Orders — Confirm Product OUT (${pendingOutOrders.length})`),
+                  h(
+                    "div",
+                    { className: "section-header", style: { flexWrap: "wrap", gap: "10px" } },
+                    h("h2", { className: "section-title", style: { margin: 0 } }, `Pending Orders — Confirm Product OUT (${pendingOutOrders.length})`),
+                    h("input", {
+                      className: "form-input",
+                      style: { width: "240px" },
+                      placeholder: "Search order ID, item, address...",
+                      value: pendingOutSearch,
+                      onChange: (e) => setPendingOutSearch(e.target.value)
+                    })
+                  ),
                   pendingOutOrders.length === 0
                     ? h("p", { style: { color: "#6b677e", fontSize: "0.84rem" } }, `No pending orders waiting for collection in ${incharge.district} Garage.`)
                     : h(
                         "div",
-                        { style: { display: "flex", flexDirection: "column", gap: "12px" } },
-                        pendingOutOrders.map((order) => {
+                        { style: { display: "flex", flexDirection: "column", gap: "12px", marginTop: "10px" } },
+                        pendingOutOrders
+                          .filter((o) => {
+                            const q = pendingOutSearch.trim().toLowerCase();
+                            if (!q) return true;
+                            const itemsTxt = (o.items || []).map((it) => it.title).join(" ").toLowerCase();
+                            return String(o.id).toLowerCase().includes(q) || String(o.shippingTo || "").toLowerCase().includes(q) || itemsTxt.includes(q);
+                          })
+                          .map((order) => {
                           let assignedIds = (orderItemsMap[order.id] || []).flatMap((ri) => (Array.isArray(ri.garage_ids) ? ri.garage_ids : []));
                           if (assignedIds.length === 0) {
                             assignedIds = (order.items || []).flatMap((it) =>
@@ -542,7 +565,7 @@
                     h("h2", { className: "section-title", style: { margin: 0 } }, `${incharge.district} Customer Orders (${filteredAllDistrictOrders.length})`),
                     h(
                       "div",
-                      { style: { display: "flex", gap: "6px", flexWrap: "wrap" } },
+                      { style: { display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" } },
                       [
                         ["ALL", "All"],
                         ["PENDING", "Pending / Confirmed"],
@@ -552,7 +575,14 @@
                         ["CANCELLED", "Cancelled"]
                       ].map(([k, lbl]) =>
                         h("button", { key: k, type: "button", className: `cat-pill ${orderFilter === k ? "active" : ""}`, onClick: () => setOrderFilter(k) }, lbl)
-                      )
+                      ),
+                      h("input", {
+                        className: "form-input",
+                        style: { width: "220px" },
+                        placeholder: "Search order, phone, item...",
+                        value: allOrdersSearch,
+                        onChange: (e) => setAllOrdersSearch(e.target.value)
+                      })
                     )
                   ),
                   filteredAllDistrictOrders.length === 0
@@ -560,7 +590,14 @@
                     : h(
                         "div",
                         { style: { display: "flex", flexDirection: "column", gap: "12px", marginTop: "12px" } },
-                        filteredAllDistrictOrders.map((order) => {
+                        filteredAllDistrictOrders
+                          .filter((o) => {
+                            const q = allOrdersSearch.trim().toLowerCase();
+                            if (!q) return true;
+                            const itemsTxt = (o.items || []).map((it) => it.title).join(" ").toLowerCase();
+                            return String(o.id).toLowerCase().includes(q) || String(o.shippingTo || "").toLowerCase().includes(q) || String(o.customerPhone || "").includes(q) || itemsTxt.includes(q);
+                          })
+                          .map((order) => {
                           const assignedIds = (orderItemsMap[order.id] || []).flatMap((ri) => (Array.isArray(ri.garage_ids) ? ri.garage_ids : []));
                           return h(
                             "div",
@@ -627,13 +664,30 @@
                   h(
                     "section",
                     { className: "section-card" },
-                    h("h2", { className: "section-title", style: { marginTop: 0 } }, `Products Currently OUT (${outUnitsList.length}) — Return Back IN`),
+                    h(
+                      "div",
+                      { className: "section-header", style: { flexWrap: "wrap", gap: "10px" } },
+                      h("h2", { className: "section-title", style: { margin: 0 } }, `Products Currently OUT (${outUnitsList.length}) — Return Back IN`),
+                      h("input", {
+                        className: "form-input",
+                        style: { width: "240px" },
+                        placeholder: "Search code, product, order...",
+                        value: outUnitsSearch,
+                        onChange: (e) => setOutUnitsSearch(e.target.value)
+                      })
+                    ),
                     outUnitsList.length === 0
                       ? h("p", { style: { color: "#6b677e", fontSize: "0.84rem" } }, "No products are currently OUT from this garage.")
                       : h(
                           "div",
-                          { style: { display: "flex", flexDirection: "column", gap: "10px" } },
-                          outUnitsList.map((u) =>
+                          { style: { display: "flex", flexDirection: "column", gap: "10px", marginTop: "10px" } },
+                          outUnitsList
+                            .filter((u) => {
+                              const q = outUnitsSearch.trim().toLowerCase();
+                              if (!q) return true;
+                              return String(u.garage_id || "").toLowerCase().includes(q) || String(u.product_title || "").toLowerCase().includes(q) || String(u.assigned_order_id || "").toLowerCase().includes(q);
+                            })
+                            .map((u) =>
                             h(
                               "div",
                               { key: u.garage_id, style: { display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", border: "1px solid #e6e3ef", borderRadius: "12px", padding: "10px 14px", background: "#fff" } },
@@ -663,13 +717,30 @@
                 h(
                   "section",
                   { className: "section-card" },
-                  h("h2", { className: "section-title", style: { marginTop: 0, color: "#dc2626" } }, `Cancelled Products – Return Pending (${cancelledReturnOrders.length})`),
+                  h(
+                    "div",
+                    { className: "section-header", style: { flexWrap: "wrap", gap: "10px" } },
+                    h("h2", { className: "section-title", style: { margin: 0, color: "#dc2626" } }, `Cancelled Products – Return Pending (${cancelledReturnOrders.length})`),
+                    h("input", {
+                      className: "form-input",
+                      style: { width: "220px" },
+                      placeholder: "Search cancelled order ID...",
+                      value: cancelledSearch,
+                      onChange: (e) => setCancelledSearch(e.target.value)
+                    })
+                  ),
                   cancelledReturnOrders.length === 0
                     ? h("p", { style: { color: "#6b677e", fontSize: "0.84rem" } }, "No cancelled orders pending return to this garage.")
                     : h(
                         "div",
-                        { style: { display: "flex", flexDirection: "column", gap: "12px" } },
-                        cancelledReturnOrders.map((order) => {
+                        { style: { display: "flex", flexDirection: "column", gap: "12px", marginTop: "10px" } },
+                        cancelledReturnOrders
+                          .filter((o) => {
+                            const q = cancelledSearch.trim().toLowerCase();
+                            if (!q) return true;
+                            return String(o.id).toLowerCase().includes(q) || String(o.shippingTo || "").toLowerCase().includes(q);
+                          })
+                          .map((order) => {
                           const outIds = districtUnits.filter((u) => u.assigned_order_id === order.id && u.status === "OUT").map((u) => u.garage_id);
                           return h(
                             "div",
@@ -745,12 +816,23 @@
                 h(
                   "section",
                   { className: "section-card" },
-                  h("h2", { className: "section-title", style: { marginTop: 0 } }, `${incharge.district} Garage IN / OUT History (${districtTransactions.length})`),
+                  h(
+                    "div",
+                    { className: "section-header", style: { flexWrap: "wrap", gap: "10px" } },
+                    h("h2", { className: "section-title", style: { margin: 0 } }, `${incharge.district} Garage IN / OUT History (${districtTransactions.length})`),
+                    h("input", {
+                      className: "form-input",
+                      style: { width: "240px" },
+                      placeholder: "Search ID, product, order, action...",
+                      value: historySearch,
+                      onChange: (e) => setHistorySearch(e.target.value)
+                    })
+                  ),
                   districtTransactions.length === 0
                     ? h("p", { style: { color: "#6b677e", fontSize: "0.84rem" } }, "No IN / OUT transactions recorded yet.")
                     : h(
                         "div",
-                        { style: { overflowX: "auto" } },
+                        { style: { overflowX: "auto", marginTop: "10px" } },
                         h(
                           "table",
                           { className: "specs-table", style: { width: "100%" } },
@@ -758,7 +840,18 @@
                           h(
                             "tbody",
                             null,
-                            districtTransactions.map((tx) =>
+                            districtTransactions
+                              .filter((tx) => {
+                                const q = historySearch.trim().toLowerCase();
+                                if (!q) return true;
+                                return (
+                                  String(tx.garage_id || "").toLowerCase().includes(q) ||
+                                  String(tx.product_title || "").toLowerCase().includes(q) ||
+                                  String(tx.order_id || "").toLowerCase().includes(q) ||
+                                  String(tx.action || "").toLowerCase().includes(q)
+                                );
+                              })
+                              .map((tx) =>
                               h(
                                 "tr",
                                 { key: tx.id },

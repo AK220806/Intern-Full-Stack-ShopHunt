@@ -91,6 +91,10 @@
     const [garageSearch, setGarageSearch] = useState("");
     const [garageDistrictFilter, setGarageDistrictFilter] = useState("ALL");
     const [partnerSearch, setPartnerSearch] = useState("");
+    const [productSearch, setProductSearch] = useState("");
+    const [garagesListSearch, setGaragesListSearch] = useState("");
+    const [inchargeSearch, setInchargeSearch] = useState("");
+    const [feedbackSearch, setFeedbackSearch] = useState("");
     const [statusBanner, setStatusBanner] = useState(null);
 
     // Create District Garage Form State
@@ -1110,11 +1114,27 @@
               h(
                 "section",
                 { className: "section-card" },
-                h("h2", { className: "section-title", style: { marginTop: 0 } }, `Catalog Products in DB (${products.length})`),
                 h(
                   "div",
-                  { style: { display: "flex", flexDirection: "column", gap: "10px" } },
+                  { className: "section-header", style: { flexWrap: "wrap", gap: "10px" } },
+                  h("h2", { className: "section-title", style: { margin: 0 } }, `Catalog Products in DB (${products.length})`),
+                  h("input", {
+                    className: "form-input",
+                    style: { width: "220px" },
+                    placeholder: "Search product, brand, category...",
+                    value: productSearch,
+                    onChange: (e) => { setProductSearch(e.target.value); setAdminProdPage(1); }
+                  })
+                ),
+                h(
+                  "div",
+                  { style: { display: "flex", flexDirection: "column", gap: "10px", marginTop: "10px" } },
                   products
+                    .filter((p) => {
+                      const q = productSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (p.title || "").toLowerCase().includes(q) || (p.brand || "").toLowerCase().includes(q) || (p.category || "").toLowerCase().includes(q);
+                    })
                     .slice((adminProdPage - 1) * ADMIN_PAGE_SIZE, adminProdPage * ADMIN_PAGE_SIZE)
                     .map((p) =>
                       h(
@@ -1388,13 +1408,30 @@
                 h(
                   "section",
                   { className: "section-card" },
-                  h("h2", { className: "section-title", style: { marginTop: 0 } }, `District Garages (${garages.length})`),
+                  h(
+                    "div",
+                    { className: "section-header", style: { flexWrap: "wrap", gap: "10px" } },
+                    h("h2", { className: "section-title", style: { margin: 0 } }, `District Garages (${garages.length})`),
+                    h("input", {
+                      className: "form-input",
+                      style: { width: "220px" },
+                      placeholder: "Search garage, district, ID...",
+                      value: garagesListSearch,
+                      onChange: (e) => setGaragesListSearch(e.target.value)
+                    })
+                  ),
                   garages.length === 0
                     ? h("p", { style: { color: "#6b677e", fontSize: "0.84rem" } }, "No district garages created yet. Create one or add district stock to auto-initialize.")
                     : h(
                         "div",
-                        { style: { display: "flex", flexDirection: "column", gap: "10px" } },
-                        garages.map((g) => {
+                        { style: { display: "flex", flexDirection: "column", gap: "10px", marginTop: "10px" } },
+                        garages
+                          .filter((g) => {
+                            const q = garagesListSearch.trim().toLowerCase();
+                            if (!q) return true;
+                            return (g.name || "").toLowerCase().includes(q) || (g.district || "").toLowerCase().includes(q) || (g.id || "").toLowerCase().includes(q);
+                          })
+                          .map((g) => {
                           const distIn = garageUnits.filter((u) => String(u.district || "").toLowerCase() === String(g.district || "").toLowerCase() && u.status === "IN").length;
                           const distOut = garageUnits.filter((u) => String(u.district || "").toLowerCase() === String(g.district || "").toLowerCase() && u.status === "OUT").length;
                           return h(
@@ -1452,13 +1489,30 @@
                 h(
                   "section",
                   { className: "section-card" },
-                  h("h2", { className: "section-title", style: { marginTop: 0 } }, `District Garage Incharges (${incharges.length})`),
+                  h(
+                    "div",
+                    { className: "section-header", style: { flexWrap: "wrap", gap: "10px" } },
+                    h("h2", { className: "section-title", style: { margin: 0 } }, `District Garage Incharges (${incharges.length})`),
+                    h("input", {
+                      className: "form-input",
+                      style: { width: "220px" },
+                      placeholder: "Search name, district, username...",
+                      value: inchargeSearch,
+                      onChange: (e) => setInchargeSearch(e.target.value)
+                    })
+                  ),
                   incharges.length === 0
                     ? h("p", { style: { color: "#6b677e", fontSize: "0.84rem" } }, "No garage incharges created yet.")
                     : h(
                         "div",
-                        { style: { display: "flex", flexDirection: "column", gap: "10px" } },
-                        incharges.map((inc) =>
+                        { style: { display: "flex", flexDirection: "column", gap: "10px", marginTop: "10px" } },
+                        incharges
+                          .filter((inc) => {
+                            const q = inchargeSearch.trim().toLowerCase();
+                            if (!q) return true;
+                            return (inc.name || "").toLowerCase().includes(q) || (inc.district || "").toLowerCase().includes(q) || (inc.username || "").toLowerCase().includes(q) || (inc.phone || "").includes(q);
+                          })
+                          .map((inc) =>
                           h(
                             "div",
                             { key: inc.id, style: { border: "1px solid #e6e3ef", borderRadius: "12px", padding: "12px", background: "#fff", display: "flex", flexDirection: "column", gap: "8px" } },
@@ -1508,13 +1562,28 @@
               h(
                 "section",
                 { className: "section-card" },
-                h("h2", { className: "section-title", style: { marginTop: 0 } }, `Delivery Ratings & Feedback (${deliveryFeedback.length})`),
-                h("p", { style: { fontSize: "0.82rem", color: "#6b677e", marginTop: 0 } }, "Private customer delivery ratings — visible only to Admin."),
+                h(
+                  "div",
+                  { className: "section-header", style: { flexWrap: "wrap", gap: "10px" } },
+                  h(
+                    "div",
+                    null,
+                    h("h2", { className: "section-title", style: { margin: 0 } }, `Delivery Ratings & Feedback (${deliveryFeedback.length})`),
+                    h("p", { style: { fontSize: "0.82rem", color: "#6b677e", margin: "4px 0 0" } }, "Private customer delivery ratings — visible only to Admin.")
+                  ),
+                  h("input", {
+                    className: "form-input",
+                    style: { width: "240px" },
+                    placeholder: "Search order, customer, delivery boy...",
+                    value: feedbackSearch,
+                    onChange: (e) => setFeedbackSearch(e.target.value)
+                  })
+                ),
                 deliveryFeedback.length === 0
                   ? h("p", { style: { color: "#6b677e", fontSize: "0.84rem" } }, "No delivery feedback submitted yet.")
                   : h(
                       "div",
-                      { style: { overflowX: "auto" } },
+                      { style: { overflowX: "auto", marginTop: "10px" } },
                       h(
                         "table",
                         { className: "specs-table", style: { width: "100%" } },
@@ -1535,7 +1604,18 @@
                         h(
                           "tbody",
                           null,
-                          deliveryFeedback.map((fb) =>
+                          deliveryFeedback
+                            .filter((fb) => {
+                              const q = feedbackSearch.trim().toLowerCase();
+                              if (!q) return true;
+                              return (
+                                String(fb.order_id || "").toLowerCase().includes(q) ||
+                                String(fb.customer_name || "").toLowerCase().includes(q) ||
+                                String(fb.delivery_boy_name || "").toLowerCase().includes(q) ||
+                                String(fb.feedback || "").toLowerCase().includes(q)
+                              );
+                            })
+                            .map((fb) =>
                             h(
                               "tr",
                               { key: fb.id },
