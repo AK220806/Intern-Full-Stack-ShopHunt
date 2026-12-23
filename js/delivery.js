@@ -651,19 +651,7 @@
                   }
                 },
                 h("span", { className: "dash-nav-left" }, h(TruckIcon, { size: 15 }), "Garage Pickups / Returns"),
-                h("span", { className: "dash-nav-count" }, `${myOutCount}/${myInCount}`)
-              ),
-              h(
-                "button",
-                {
-                  className: `dash-nav-btn ${activeTab === "garage_history" ? "active" : ""}`,
-                  onClick: () => {
-                    setActiveTab("garage_history");
-                    if (window.innerWidth <= 860) setSidebarOpen(false);
-                  }
-                },
-                h("span", { className: "dash-nav-left" }, h(ClockIcon, { size: 15 }), "My Garage IN / OUT History"),
-                h("span", { className: "dash-nav-count" }, myTransactions.length)
+                h("span", { className: "dash-nav-count" }, `${statusCounts.PENDING + statusCounts.CANCELLED}`)
               ),
               h(
                 "button",
@@ -1160,13 +1148,34 @@
                         [
                           ["ALL", `All (${pickupOrders.length + returnOrders.length})`],
                           ["PICKUPS", `Pickups (${pickupOrders.length})`],
-                          ["RETURNS", `Returns (${returnOrders.length})`]
+                          ["RETURNS", `Returns (${returnOrders.length})`],
+                          ["HISTORY", `IN / OUT History (${myTransactions.length})`]
                         ].map(([k, lbl]) =>
                           h("button", { key: k, type: "button", className: `cat-pill ${garageSubTab === k ? "active" : ""}`, onClick: () => setGarageSubTab(k) }, lbl)
                         )
                       )
                     ),
-                    shown.length === 0
+                    garageSubTab === "HISTORY"
+                      ? myTransactions.length === 0
+                        ? h("p", { style: { color: "#6b677e", fontSize: "0.84rem", marginTop: "12px" } }, "No IN / OUT history recorded yet.")
+                        : h(
+                            "div",
+                            { style: { display: "flex", flexDirection: "column", gap: "10px", marginTop: "14px" } },
+                            myTransactions.map((tx, idx) =>
+                              h(
+                                "div",
+                                { key: tx.id, style: { display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", border: "1px solid #e6e3ef", borderRadius: "12px", padding: "12px 14px", fontSize: "0.83rem", background: "#fff" } },
+                                h(
+                                  "div",
+                                  { style: { display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" } },
+                                  h("span", { style: { width: "24px", height: "24px", borderRadius: "999px", background: tx.action === "IN" ? "#ecfdf5" : "#fff7ed", color: tx.action === "IN" ? "#059669" : "#ea580c", fontWeight: 800, fontSize: "0.78rem", display: "inline-flex", alignItems: "center", justifyContent: "center" } }, idx + 1),
+                                  h("div", null, h("strong", { style: { color: tx.action === "IN" ? "#059669" : "#ea580c" } }, `[${tx.action}] `), h("strong", null, tx.garage_id), " — ", tx.product_title, tx.order_id ? ` (${tx.order_id})` : "")
+                                ),
+                                h("div", { style: { color: "#6b677e", fontSize: "0.78rem" } }, `${tx.delivery_boy_name || deliveryUser.name} • ${formatDateTime(tx.action_time)}`)
+                              )
+                            )
+                          )
+                      : shown.length === 0
                       ? h("p", { style: { color: "#6b677e", fontSize: "0.84rem", marginTop: "12px" } }, "No pickups or returns in this category.")
                       : h(
                           "div",
@@ -1196,60 +1205,7 @@
                   );
                 })(),
 
-              // TAB 3: SEPARATE TAB — MY GARAGE IN / OUT HISTORY
-              activeTab === "garage_history" &&
-                (() => {
-                  const filteredTx = myTransactions.filter((tx) => {
-                    if (garageHistFilter === "ALL") return true;
-                    return tx.action === garageHistFilter;
-                  });
-                  return h(
-                    "section",
-                    { className: "section-card" },
-                    h(
-                      "div",
-                      { className: "section-header", style: { flexWrap: "wrap", gap: "10px" } },
-                      h(
-                        "div",
-                        null,
-                        h("h2", { className: "section-title", style: { margin: 0 } }, `My Garage IN / OUT History (${filteredTx.length})`),
-                        h("div", { style: { fontSize: "0.78rem", color: "#6b677e", marginTop: "3px" } }, "Complete history of products taken OUT from garage and returned IN by you.")
-                      ),
-                      h(
-                        "div",
-                        { style: { display: "flex", gap: "6px", flexWrap: "wrap" } },
-                        [
-                          ["ALL", `All (${myTransactions.length})`],
-                          ["OUT", `Taken OUT (${myOutCount})`],
-                          ["IN", `Returned IN (${myInCount})`]
-                        ].map(([k, lbl]) =>
-                          h("button", { key: k, type: "button", className: `cat-pill ${garageHistFilter === k ? "active" : ""}`, onClick: () => setGarageHistFilter(k) }, lbl)
-                        )
-                      )
-                    ),
-                    filteredTx.length === 0
-                      ? h("p", { style: { color: "#6b677e", fontSize: "0.84rem", marginTop: "12px" } }, "No IN / OUT history recorded yet.")
-                      : h(
-                          "div",
-                          { style: { display: "flex", flexDirection: "column", gap: "10px", marginTop: "14px" } },
-                          filteredTx.map((tx, idx) =>
-                            h(
-                              "div",
-                              { key: tx.id, style: { display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", border: "1px solid #e6e3ef", borderRadius: "12px", padding: "12px 14px", fontSize: "0.83rem", background: "#fff" } },
-                              h(
-                                "div",
-                                { style: { display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" } },
-                                h("span", { style: { width: "24px", height: "24px", borderRadius: "999px", background: tx.action === "IN" ? "#ecfdf5" : "#fff7ed", color: tx.action === "IN" ? "#059669" : "#ea580c", fontWeight: 800, fontSize: "0.78rem", display: "inline-flex", alignItems: "center", justifyContent: "center" } }, idx + 1),
-                                h("div", null, h("strong", { style: { color: tx.action === "IN" ? "#059669" : "#ea580c" } }, `[${tx.action}] `), h("strong", null, tx.garage_id), " — ", tx.product_title, tx.order_id ? ` (${tx.order_id})` : "")
-                              ),
-                              h("div", { style: { color: "#6b677e", fontSize: "0.78rem" } }, `${tx.delivery_boy_name || deliveryUser.name} • ${formatDateTime(tx.action_time)}`)
-                            )
-                          )
-                        )
-                  );
-                })(),
-
-              // TAB 4: MY RECENT DELIVERIES
+              // TAB 3: MY RECENT DELIVERIES
               activeTab === "history" &&
                 h(
                   "section",
