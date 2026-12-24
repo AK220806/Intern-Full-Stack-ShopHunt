@@ -48,6 +48,39 @@
     );
   }
 
+  function QrCodeBox({ value, size = 84 }) {
+    const boxRef = React.useRef(null);
+    useEffect(() => {
+      if (!boxRef.current || !value) return;
+      boxRef.current.innerHTML = "";
+      if (window.QRCode) {
+        try {
+          new window.QRCode(boxRef.current, {
+            text: String(value),
+            width: size,
+            height: size,
+            colorDark: "#18122b",
+            colorLight: "#ffffff"
+          });
+          return;
+        } catch (e) {}
+      }
+      const img = document.createElement("img");
+      img.src = `https://api.qrserver.com/v1/create-qr-code/?size=${size}x${size}&data=${encodeURIComponent(String(value))}`;
+      img.alt = `QR ${value}`;
+      img.width = size;
+      img.height = size;
+      boxRef.current.appendChild(img);
+    }, [value, size]);
+
+    return h(
+      "div",
+      { style: { display: "inline-flex", flexDirection: "column", alignItems: "center", padding: "6px", background: "#fff", border: "1px solid #d1d5db", borderRadius: "8px" } },
+      h("div", { ref: boxRef, style: { width: `${size}px`, height: `${size}px`, display: "flex", alignItems: "center", justifyContent: "center" } }),
+      h("span", { style: { fontSize: "0.68rem", fontWeight: 800, color: "#18122b", marginTop: "4px" } }, value)
+    );
+  }
+
   function GarageInchargeApp() {
     const { ShopHuntMark, PackageIcon, CheckCircleIcon, ShieldIcon, TruckIcon, ClockIcon, MenuIcon } = window.AMAZORA_ICONS;
     const isSupa = Boolean(window.SHOPHUNT_SUPABASE && window.SHOPHUNT_SUPABASE.isConfigured());
@@ -65,6 +98,7 @@
     const [orderItemsMap, setOrderItemsMap] = useState({});
     const [units, setUnits] = useState([]);
     const [transactions, setTransactions] = useState([]);
+    const [handovers, setHandovers] = useState([]);
     const [loading, setLoading] = useState(false);
     const [searchId, setSearchId] = useState("");
     const [invPage, setInvPage] = useState(1);
@@ -80,6 +114,8 @@
     const [historySearch, setHistorySearch] = useState("");
     const [quickCodeInput, setQuickCodeInput] = useState("");
     const [quickOrderInput, setQuickOrderInput] = useState("");
+    const [popupAlert, setPopupAlert] = useState(null);
+    const seenCollectedIdsRef = React.useRef(null);
     const [banner, setBanner] = useState(null);
 
     function notify(msg, isError = false) {
@@ -107,12 +143,13 @@
     async function loadGarageData(activeInc = incharge, silent = false) {
       if (!isSupa || !activeInc) return;
       if (!silent) setLoading(true);
-      const [ordRes, prodRes, oiRes, uRes, txRes] = await Promise.all([
+      const [ordRes, prodRes, oiRes, uRes, txRes, hndRes] = await Promise.all([
         window.SHOPHUNT_SUPABASE.fetchAllOrders(),
         window.SHOPHUNT_SUPABASE.fetchCatalog({ includeHidden: true }),
         window.SHOPHUNT_SUPABASE.fetchOrderItemsMap(),
         window.SHOPHUNT_SUPABASE.fetchGarageUnits(),
-        window.SHOPHUNT_SUPABASE.fetchGarageTransactions()
+        window.SHOPHUNT_SUPABASE.fetchGarageTransactions(),
+        window.SHOPHUNT_SUPABASE.fetchGarageHandovers()
       ]);
 
       if (ordRes.ok) setOrders(ordRes.data || []);
@@ -120,14 +157,43 @@
       if (oiRes.ok) setOrderItemsMap(oiRes.data || {});
       if (uRes.ok) setUnits(uRes.data || []);
       if (txRes.ok) setTransactions(txRes.data || []);
+      if (hndRes.ok) {
+        const list = hndRes.data || [];
+        setHandovers(list);
+        const districtCollected = list.filter(
+          (hd) =>
+            hd.status === "COLLECTED" &&
+            String(hd.district || "").toLowerCase() === String(activeInc.district || "").toLowerCase()
+        );
+        if (seenCollectedIdsRef.current === null) {
+          seenCollectedIdsRef.current = new Set(districtCollected.map((hd) => hd.order_id));
+        } else {
+          const newly = districtCollected.find((hd) => !seenCollectedIdsRef.current.has(hd.order_id));
+          if (newly) {
+            setPopupAlert({
+              icon: "🎉",
+              title: `Order Collected by ${newly.delivery_boy_name}!`,
+              message: `Order ${newly.order_id} (${newly.product_unique_id}) was QR-scanned and collected on ${newly.collected_date || ""} at ${newly.collected_time || ""}.`,
+              emerald: true
+            });
+          }
+          seenCollectedIdsRef.current = new Set(districtCollected.map((hd) => hd.order_id));
+        }
+      }
       if (!silent) setLoading(false);
     }
 
     useEffect(() => {
       if (!incharge) return;
       loadGarageData(incharge, false);
-      const timer = setInterval(() => loadGarageData(incharge, true), 10000);
-      return () => clearInterval(timer);
+      const unsub = window.SHOPHUNT_SUPABASE.subscribeHandoverRealtime(() => {
+        loadGarageData(incharge, true);
+      });
+      const timer = setInterval(() => loadGarageData(incharge, true), 4000);
+      return () => {
+        unsub();
+        clearInterval(timer);
+      };
     }, [incharge]);
 
     async function handleLogin(e) {
@@ -204,30 +270,41 @@
       });
     }, [products, districtUnits, searchId]);
 
-    async function handleConfirmOut(order) {
+    const handoversMap = useMemo(() => {
+      const m = {};
+      (handovers || []).forEach((hd) => {
+        m[hd.order_id] = hd;
+      });
+      return m;
+    }, [handovers]);
+
+    async function handleSubmitHandover(order) {
       const raw = (outIdInputs[order.id] || "")
         .split(/[\s,]+/)
         .map((s) => s.trim().toUpperCase())
         .filter(Boolean);
       if (raw.length === 0) {
-        notify("Enter or scan the unique product ID(s) before confirming OUT.", true);
+        notify("Enter or scan the unique product ID(s) before submitting for handover.", true);
         return;
       }
       setLoading(true);
-      const res = await window.SHOPHUNT_SUPABASE.inchargeConfirmOut({
+      const res = await window.SHOPHUNT_SUPABASE.submitHandoverProductIds({
         orderId: order.id,
         garageIds: raw,
-        incharge,
-        deliveryBoyName: order.deliveredBy || `${incharge.district} Delivery Partner`
+        incharge
       });
       setLoading(false);
       if (!res.ok) {
-        notify(res.error || "OUT confirmation failed.", true);
+        notify(res.error || "Could not submit Product ID for handover.", true);
         return;
       }
       setOutIdInputs((prev) => ({ ...prev, [order.id]: "" }));
-      notify(`Confirmed OUT for ${res.count} unit(s). Order ${order.id} updated to "Product Collected from Garage".`);
-      await loadGarageData();
+      setPopupAlert({
+        icon: "📱",
+        title: "Product ID Submitted for QR Scan!",
+        message: `Unique ID ${raw.join(", ")} submitted for Order ${order.id}. The Delivery Boy can now scan the physical QR code on their mobile dashboard.`
+      });
+      await loadGarageData(incharge, true);
     }
 
     async function handleConfirmIn(order) {
@@ -251,7 +328,12 @@
         return;
       }
       setInIdInputs((prev) => ({ ...prev, [order.id]: "" }));
-      notify(`Confirmed IN return for ${res.count} unit(s) using original ID(s)! Garage stock increased.`);
+      setPopupAlert({
+        icon: "✅",
+        title: "Product Returned IN to Garage!",
+        message: `Confirmed IN return for ${res.count} unit(s) using original ID(s). Garage stock has increased.`,
+        emerald: true
+      });
       await loadGarageData();
     }
 
@@ -409,6 +491,27 @@
             h(
               "main",
               { className: "dash-content" },
+              popupAlert &&
+                h(
+                  "div",
+                  { className: "backdrop", role: "alertdialog", "aria-modal": "true", style: { zIndex: 9999 } },
+                  h(
+                    "div",
+                    { className: "sh-celebrate-card" },
+                    h(
+                      "div",
+                      { className: `sh-celebrate-banner ${popupAlert.emerald ? "emerald" : ""}` },
+                      h("div", { className: "sh-celebrate-badge" }, popupAlert.icon || "✓"),
+                      h("h2", { style: { margin: "0 0 4px", fontSize: "1.22rem", color: "#fff" } }, popupAlert.title)
+                    ),
+                    h(
+                      "div",
+                      { className: "sh-celebrate-body" },
+                      h("p", { style: { fontSize: "0.86rem", color: "#373052", margin: "0 0 16px" } }, popupAlert.message),
+                      h("button", { type: "button", className: "btn-primary-cta", style: { width: "auto" }, onClick: () => setPopupAlert(null) }, "OK, Got It")
+                    )
+                  )
+                ),
               banner &&
                 h(
                   "div",
@@ -509,6 +612,7 @@
                             );
                           }
                           const customerName = String(order.shippingTo || "").split(",")[0].trim() || "Customer";
+                          const handover = handoversMap[order.id];
                           return h(
                             "div",
                             { key: order.id, style: { border: "1px solid #e6e3ef", borderRadius: "12px", padding: "14px", background: "#fff" } },
@@ -519,45 +623,38 @@
                                 "div",
                                 null,
                                 h("div", { style: { fontWeight: 800, fontSize: "0.95rem", color: "#18122b" } }, customerName, order.customerPhone ? ` • 📞 ${order.customerPhone}` : ""),
-                                h("div", { style: { fontSize: "0.8rem", color: "#4f46e5", fontWeight: 700 } }, `Order ID: ${order.id}`)
+                                h("div", { style: { fontSize: "0.8rem", color: "#4f46e5", fontWeight: 700 } }, `Order ID: ${order.id} • ${formatDateTime(order.createdAt || order.date)}`)
                               ),
                               h("span", { className: `sh-status-badge ${String(order.status || "").toLowerCase().includes("pending") ? "sh-status-pending" : "sh-status-confirmed"}` }, order.status)
                             ),
                             h("div", { style: { fontSize: "0.82rem", marginBottom: "6px" } }, h("strong", null, "Items: "), (order.items || []).map((it) => `${it.qty}x ${it.title}`).join(", ")),
                             assignedIds.length > 0 &&
-                              h("div", { style: { fontSize: "0.78rem", fontWeight: 700, color: "#4f46e5", marginBottom: "6px" } }, `Unique ID(s): ${assignedIds.join(", ")}`),
-                            h(
-                              "div",
-                              { style: { fontSize: "0.78rem", color: "#373052", marginBottom: "8px", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" } },
-                              h("span", null, h("strong", null, "Address: "), order.shippingTo, " • ", formatDateTime(order.createdAt || order.date)),
-                              h(
-                                "a",
-                                {
-                                  href:
-                                    order.mapUrl ||
-                                    (order.customerLat && order.customerLng
-                                      ? `https://www.google.com/maps/search/?api=1&query=${order.customerLat},${order.customerLng}`
-                                      : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(order.shippingTo || "")}`),
-                                  target: "_blank",
-                                  rel: "noopener noreferrer",
-                                  style: { color: "#059669", fontWeight: 700, textDecoration: "none", background: "#ecfdf5", border: "1px solid #a7f3d0", padding: "3px 9px", borderRadius: "999px" }
-                                },
-                                "📍 Customer Map"
-                              )
-                            ),
+                              h("div", { style: { fontSize: "0.78rem", fontWeight: 700, color: "#4f46e5", marginBottom: "8px" } }, `Unique ID(s): ${assignedIds.join(", ")}`),
                             assignedIds.length > 0 &&
                               h(
                                 "div",
-                                { style: { display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "10px" } },
-                                assignedIds.map((gid) => renderBarcodeVisual(gid))
+                                { style: { display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center", marginBottom: "10px" } },
+                                assignedIds.map((gid) => h(QrCodeBox, { key: gid, value: gid, size: 78 }))
                               ),
-                            h(
-                              "div",
-                              { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
-                              h("input", { className: "form-input", style: { flex: 1, minWidth: "200px" }, placeholder: "Enter or Scan Unique Product ID (SH-XX-10001)", value: outIdInputs[order.id] || "", onChange: (e) => setOutIdInputs((prev) => ({ ...prev, [order.id]: e.target.value })) }),
-                              assignedIds.length > 0 && h("button", { type: "button", className: "btn-secondary", style: { fontSize: "0.76rem" }, onClick: () => setOutIdInputs((prev) => ({ ...prev, [order.id]: assignedIds.join(", ") })) }, "Scan Barcode / Auto-Fill"),
-                              h("button", { type: "button", className: "btn-primary-cta", style: { width: "auto", background: "#7c3aed" }, onClick: () => handleConfirmOut(order) }, "Confirm OUT")
-                            )
+                            handover && handover.status === "COLLECTED"
+                              ? h(
+                                  "div",
+                                  { style: { padding: "10px 12px", borderRadius: "10px", background: "#ecfdf5", border: "1px solid #a7f3d0", color: "#065f46", fontWeight: 800, fontSize: "0.84rem" } },
+                                  `✓ Order collected by ${handover.delivery_boy_name} (${handover.collected_date || ""} ${handover.collected_time || ""})`
+                                )
+                              : handover && handover.status === "PENDING_SCAN"
+                              ? h(
+                                  "div",
+                                  { style: { padding: "10px 12px", borderRadius: "10px", background: "#fdf2f8", border: "1px solid #fbcfe8", color: "#9d174d", fontWeight: 700, fontSize: "0.82rem" } },
+                                  `📱 Product ID submitted (${(handover.product_unique_ids || [handover.product_unique_id]).join(", ")}) — Waiting for Delivery Boy to scan physical QR code...`
+                                )
+                              : h(
+                                  "div",
+                                  { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
+                                  h("input", { className: "form-input", style: { flex: 1, minWidth: "200px" }, placeholder: "Enter Unique Product ID (SH-XX-10001)", value: outIdInputs[order.id] || "", onChange: (e) => setOutIdInputs((prev) => ({ ...prev, [order.id]: e.target.value })) }),
+                                  assignedIds.length > 0 && h("button", { type: "button", className: "btn-secondary", style: { fontSize: "0.76rem" }, onClick: () => setOutIdInputs((prev) => ({ ...prev, [order.id]: assignedIds.join(", ") })) }, "Auto-Fill ID"),
+                                  h("button", { type: "button", className: "btn-primary-cta", style: { width: "auto", background: "#7c3aed" }, onClick: () => handleSubmitHandover(order) }, "Submit Product ID for QR Scan")
+                                )
                           );
                         })
                       )
@@ -608,6 +705,7 @@
                           .map((order) => {
                           const assignedIds = (orderItemsMap[order.id] || []).flatMap((ri) => (Array.isArray(ri.garage_ids) ? ri.garage_ids : []));
                           const customerName = String(order.shippingTo || "").split(",")[0].trim() || "Customer";
+                          const handover = handoversMap[order.id];
                           return h(
                             "div",
                             { key: order.id, style: { border: "1px solid #e6e3ef", borderRadius: "12px", padding: "14px", background: "#fff" } },
@@ -625,27 +723,17 @@
                             h("div", { style: { fontSize: "0.82rem", marginBottom: "4px" } }, h("strong", null, "Items: "), (order.items || []).map((it) => `${it.qty}x ${it.title}`).join(", ")),
                             assignedIds.length > 0 &&
                               h("div", { style: { fontSize: "0.78rem", fontWeight: 700, color: "#4f46e5", marginBottom: "6px" } }, `Unique ID(s): ${assignedIds.join(", ")}`),
-                            h("div", { style: { fontSize: "0.78rem", color: "#6b677e", marginBottom: "8px" } }, h("strong", null, "Address: "), order.shippingTo),
+                            handover && handover.status === "COLLECTED" &&
+                              h(
+                                "div",
+                                { style: { padding: "8px 10px", borderRadius: "8px", background: "#ecfdf5", border: "1px solid #a7f3d0", color: "#065f46", fontWeight: 800, fontSize: "0.8rem", marginBottom: "8px" } },
+                                `✓ Order collected by ${handover.delivery_boy_name} (${handover.collected_date || ""} ${handover.collected_time || ""})`
+                              ),
                             assignedIds.length > 0 &&
                               h(
                                 "div",
                                 { style: { display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" } },
-                                assignedIds.map((gid) => renderBarcodeVisual(gid)),
-                                h(
-                                  "a",
-                                  {
-                                    href:
-                                      order.mapUrl ||
-                                      (order.customerLat && order.customerLng
-                                        ? `https://www.google.com/maps/search/?api=1&query=${order.customerLat},${order.customerLng}`
-                                        : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(order.shippingTo || "")}`),
-                                    target: "_blank",
-                                    rel: "noopener noreferrer",
-                                    className: "btn-secondary",
-                                    style: { textDecoration: "none", fontSize: "0.75rem", color: "#059669" }
-                                  },
-                                  "📍 Customer Map"
-                                )
+                                assignedIds.map((gid) => renderBarcodeVisual(gid))
                               )
                           );
                         })

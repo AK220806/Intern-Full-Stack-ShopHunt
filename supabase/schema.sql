@@ -227,6 +227,26 @@ create table if not exists delivery_feedback (
   created_at timestamptz default now()
 );
 
+-- 15. Garage-to-Delivery Handover & QR Verification
+create table if not exists garage_handovers (
+  id text primary key,
+  order_id text unique not null references orders(id) on delete cascade,
+  product_unique_id text not null,
+  product_unique_ids jsonb not null default '[]'::jsonb,
+  garage_id text,
+  garage_name text not null,
+  district text not null,
+  incharge_id text,
+  incharge_name text,
+  delivery_boy_id text,
+  delivery_boy_name text,
+  status text not null default 'PENDING_SCAN' check (status in ('PENDING_SCAN', 'COLLECTED')),
+  submitted_at timestamptz default now(),
+  collected_date text,
+  collected_time text,
+  collected_at timestamptz
+);
+
 alter table garage_units add column if not exists district text default 'Chennai';
 alter table garage_units add column if not exists hub_garage_id text;
 
@@ -250,6 +270,7 @@ alter table garage_transactions enable row level security;
 alter table garages enable row level security;
 alter table garage_incharges enable row level security;
 alter table delivery_feedback enable row level security;
+alter table garage_handovers enable row level security;
 
 -- Drop existing policies if re-running
 drop policy if exists "Public read products" on products;
@@ -270,6 +291,7 @@ drop policy if exists "Manage garage_transactions" on garage_transactions;
 drop policy if exists "Manage garages" on garages;
 drop policy if exists "Manage garage_incharges" on garage_incharges;
 drop policy if exists "Manage delivery_feedback" on delivery_feedback;
+drop policy if exists "Manage garage_handovers" on garage_handovers;
 
 -- Catalog & Reviews
 create policy "Public read products" on products for select using (true);
@@ -294,11 +316,25 @@ create policy "Manage garage_transactions" on garage_transactions for all using 
 create policy "Manage garages" on garages for all using (true) with check (true);
 create policy "Manage garage_incharges" on garage_incharges for all using (true) with check (true);
 create policy "Manage delivery_feedback" on delivery_feedback for all using (true) with check (true);
+create policy "Manage garage_handovers" on garage_handovers for all using (true) with check (true);
 
 -- Grant table & sequence permissions to anon and authenticated roles
 grant usage on schema public to anon, authenticated;
-grant all on table products, reviews, orders, cart_items, wishlists, profiles, garage_items, staff_users, order_items, garage_units, garage_transactions, garages, garage_incharges, delivery_feedback to anon, authenticated;
+grant all on table products, reviews, orders, cart_items, wishlists, profiles, garage_items, staff_users, order_items, garage_units, garage_transactions, garages, garage_incharges, delivery_feedback, garage_handovers to anon, authenticated;
 grant usage, select on all sequences in schema public to anon, authenticated;
+
+-- Enable Realtime on handover & orders tables
+do $$
+begin
+  alter publication supabase_realtime add table garage_handovers;
+exception when others then null;
+end $$;
+
+do $$
+begin
+  alter publication supabase_realtime add table orders;
+exception when others then null;
+end $$;
 
 -- Refresh PostgREST schema cache
 notify pgrst, 'reload schema';

@@ -105,6 +105,8 @@
     const [accountOpen, setAccountOpen] = useState(false);
     const [deptDrawerOpen, setDeptDrawerOpen] = useState(false);
     const [toasts, setToasts] = useState([]);
+    const [deliveredPopupOrder, setDeliveredPopupOrder] = useState(null);
+    const seenDeliveredIdsRef = useRef(null);
     const [submittedFeedbackOrderIds, setSubmittedFeedbackOrderIds] = useState([]);
     const [catalogPage, setCatalogPage] = useState(1);
     const [pagedProducts, setPagedProducts] = useState([]);
@@ -141,7 +143,12 @@
           pushToast("Products error: " + catRes.error);
         }
         if (loggedIn) {
-          if (ordRes && ordRes.ok) setOrders(ordRes.data);
+          if (ordRes && ordRes.ok) {
+            setOrders(ordRes.data);
+            seenDeliveredIdsRef.current = new Set(
+              (ordRes.data || []).filter((o) => o.status === "Delivered").map((o) => o.id)
+            );
+          }
           if (cartRes && cartRes.ok) setCart(cartRes.data);
           if (wishRes && wishRes.ok) setWishlistIds(wishRes.data);
           if (fbRes && fbRes.ok) setSubmittedFeedbackOrderIds(fbRes.data || []);
@@ -461,13 +468,34 @@
       if (!window.SHOPHUNT_SUPABASE || !window.SHOPHUNT_SUPABASE.isCustomerLoggedIn()) return;
       const ordRes = await window.SHOPHUNT_SUPABASE.fetchOrders();
       if (ordRes && ordRes.ok) {
-        setOrders(ordRes.data);
+        const list = ordRes.data || [];
+        setOrders(list);
+        const nowDelivered = list.filter((o) => o.status === "Delivered");
+        if (seenDeliveredIdsRef.current !== null) {
+          const newlyDelivered = nowDelivered.find((o) => !seenDeliveredIdsRef.current.has(o.id));
+          if (newlyDelivered) {
+            setDeliveredPopupOrder(newlyDelivered);
+          }
+        }
+        seenDeliveredIdsRef.current = new Set(nowDelivered.map((o) => o.id));
         if (trackingOrder) {
-          const updated = ordRes.data.find((o) => o.id === trackingOrder.id);
+          const updated = list.find((o) => o.id === trackingOrder.id);
           if (updated) setTrackingOrder(updated);
         }
       }
     }
+
+    useEffect(() => {
+      if (!userProfile || !userProfile.isLoggedIn || !window.SHOPHUNT_SUPABASE) return;
+      const unsub = window.SHOPHUNT_SUPABASE.subscribeHandoverRealtime(() => {
+        refreshCustomerOrders();
+      });
+      const timer = setInterval(() => refreshCustomerOrders(), 8000);
+      return () => {
+        unsub();
+        clearInterval(timer);
+      };
+    }, [userProfile && userProfile.isLoggedIn]);
 
     async function confirmCustomerDeliveryOtp(orderId, enteredOtp) {
       if (!window.SHOPHUNT_SUPABASE) return { ok: false, error: "Database unavailable" };
@@ -1020,6 +1048,60 @@
           onOpenWishlist: () => setWishlistOpen(true),
           onClose: () => setDeptDrawerOpen(false)
         }),
+
+      deliveredPopupOrder &&
+        h(
+          "div",
+          { className: "backdrop", role: "alertdialog", "aria-modal": "true", style: { zIndex: 9999 } },
+          h(
+            "div",
+            { className: "sh-celebrate-card" },
+            h(
+              "div",
+              { className: "sh-celebrate-banner emerald" },
+              h("div", { className: "sh-celebrate-badge" }, "✓"),
+              h("h2", { style: { margin: "0 0 4px", fontSize: "1.28rem", color: "#fff" } }, "Order Delivered & Received!"),
+              h("div", { style: { fontSize: "0.86rem", color: "rgba(255,255,255,0.92)" } }, `Order ${deliveredPopupOrder.id} has been verified & completed.`)
+            ),
+            h(
+              "div",
+              { className: "sh-celebrate-body" },
+              h("p", { style: { fontSize: "0.86rem", color: "#373052", margin: "0 0 16px" } }, "Your Delivery OTP was matched and erased. Please share a quick rating for your delivery partner!"),
+              h(
+                "div",
+                { style: { display: "flex", gap: "10px", justifyContent: "center", flexWrap: "wrap" } },
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    className: "btn-primary-cta",
+                    style: { width: "auto", background: "#059669" },
+                    onClick: () => {
+                      const targetId = deliveredPopupOrder.id;
+                      setDeliveredPopupOrder(null);
+                      setTrackingOrder(null);
+                      setActiveView("orders");
+                      setTimeout(() => {
+                        const el = document.getElementById(`fb-card-${targetId}`);
+                        if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+                      }, 180);
+                    }
+                  },
+                  "★ Give Delivery Feedback"
+                ),
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    className: "btn-secondary",
+                    onClick: () => setDeliveredPopupOrder(null)
+                  },
+                  "Close"
+                )
+              )
+            )
+          )
+        ),
 
       toasts.length > 0 &&
         h(

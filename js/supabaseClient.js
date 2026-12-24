@@ -1561,6 +1561,222 @@
       if (txErr) return { ok: false, error: txErr.message };
 
       return { ok: true, count: cleanIds.length };
+    },
+
+    /* ==================== GARAGE-TO-DELIVERY QR HANDOVER WORKFLOW ==================== */
+
+    async fetchGarageHandovers() {
+      if (!client) return { ok: false, error: "Database not configured", data: [] };
+      const { data, error } = await client
+        .from("garage_handovers")
+        .select("*")
+        .order("submitted_at", { ascending: false });
+      if (error) return { ok: false, error: error.message, data: [] };
+      return { ok: true, data: Array.isArray(data) ? data : [] };
+    },
+
+    async submitHandoverProductIds({ orderId, garageIds, incharge }) {
+      if (!client || !incharge) return { ok: false, error: "Unauthorized" };
+      const cleanIds = (garageIds || []).map((id) => id.trim().toUpperCase()).filter(Boolean);
+      if (cleanIds.length === 0) return { ok: false, error: "Enter or select at least one unique product ID." };
+
+      const { data: existingHandover } = await client
+        .from("garage_handovers")
+        .select("*")
+        .eq("order_id", orderId)
+        .maybeSingle();
+      if (existingHandover && existingHandover.status === "COLLECTED") {
+        return { ok: false, error: `Duplicate prevented: Order already collected by ${existingHandover.delivery_boy_name || "delivery partner"}.` };
+      }
+
+      const { data: units, error } = await client
+        .from("garage_units")
+        .select("*")
+        .in("garage_id", cleanIds);
+      if (error) return { ok: false, error: error.message };
+      if (!units || units.length !== cleanIds.length) {
+        return { ok: false, error: "One or more unique product IDs were not found." };
+      }
+
+      const targetDist = String(incharge.district || "").trim().toLowerCase();
+      const aliasMap = {
+        thoothukudi: ["thoothukudi", "tuticorin"],
+        tiruchirappalli: ["tiruchirappalli", "trichy"],
+        tirunelveli: ["tirunelveli", "nellai"],
+        kancheepuram: ["kancheepuram", "kanchipuram"],
+        nilgiris: ["nilgiris", "ooty"]
+      };
+      const distKeys = aliasMap[targetDist] || [targetDist];
+
+      const wrongDist = units.filter((u) => {
+        if (orderId && u.assigned_order_id === orderId) return false;
+        if (incharge.garage_id && u.hub_garage_id === incharge.garage_id) return false;
+        if (!u.district) return false;
+        const ud = String(u.district).trim().toLowerCase();
+        return !distKeys.some((k) => ud.includes(k) || k.includes(ud));
+      });
+      if (wrongDist.length > 0) {
+        return { ok: false, error: `Access denied: ${wrongDist.map((u) => u.garage_id).join(", ")} belongs to a different district garage.` };
+      }
+
+      const alreadyOut = units.filter((u) => u.status !== "IN");
+      if (alreadyOut.length > 0) {
+        return { ok: false, error: `Duplicate OUT prevented: ${alreadyOut.map((u) => `${u.garage_id} (${u.status})`).join(", ")} is already OUT or DELIVERED.` };
+      }
+
+      const garageName = (incharge.garage && incharge.garage.name) || `${incharge.district} District Garage`;
+      const nowIso = new Date().toISOString();
+      const row = {
+        id: `HND-${orderId}`,
+        order_id: orderId,
+        product_unique_id: cleanIds[0],
+        product_unique_ids: cleanIds,
+        garage_id: incharge.garage_id || null,
+        garage_name: garageName,
+        district: incharge.district,
+        incharge_id: incharge.id,
+        incharge_name: incharge.name,
+        status: "PENDING_SCAN",
+        submitted_at: nowIso
+      };
+
+      const { error: upErr } = await client.from("garage_handovers").upsert(row, { onConflict: "order_id" });
+      if (upErr) return { ok: false, error: upErr.message };
+      return { ok: true, data: row };
+    },
+
+    async verifyQrAndCollectHandover({ orderId, scannedCode, deliveryBoy }) {
+      if (!client || !deliveryBoy) return { ok: false, error: "Unauthorized" };
+      const cleanScanned = String(scannedCode || "").trim().toUpperCase();
+      if (!cleanScanned) return { ok: false, error: "No QR code data detected." };
+
+      const { data: handover, error: hErr } = await client
+        .from("garage_handovers")
+        .select("*")
+        .eq("order_id", orderId)
+        .maybeSingle();
+      if (hErr) return { ok: false, error: hErr.message };
+      if (!handover) {
+        return { ok: false, error: "Garage Incharge has not submitted the product ID for handover yet." };
+      }
+      if (handover.status === "COLLECTED") {
+        return { ok: false, error: `Duplicate collection prevented: Order already collected by ${handover.delivery_boy_name || "delivery partner"}.` };
+      }
+      if (handover.delivery_boy_id && handover.delivery_boy_id !== deliveryBoy.id) {
+        return { ok: false, error: "Only the assigned delivery boy can scan and confirm product collection." };
+      }
+
+      const expectedIds = Array.isArray(handover.product_unique_ids) && handover.product_unique_ids.length > 0
+        ? handover.product_unique_ids.map((x) => String(x).trim().toUpperCase())
+        : [String(handover.product_unique_id || "").trim().toUpperCase()];
+
+      if (!expectedIds.includes(cleanScanned)) {
+        return {
+          ok: false,
+          error: `Mismatch: Scanned QR code (${cleanScanned}) does not match the Product ID entered by the Garage Incharge (${expectedIds.join(", ")}).`
+        };
+      }
+
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const collectedDate = now.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+      const collectedTime = now.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true });
+
+      const { data: units } = await client.from("garage_units").select("*").in("garage_id", expectedIds);
+      const alreadyOut = (units || []).filter((u) => u.status !== "IN");
+      if (alreadyOut.length > 0) {
+        return { ok: false, error: `Duplicate collection prevented: ${alreadyOut.map((u) => u.garage_id).join(", ")} already OUT.` };
+      }
+
+      const { error: updUnitErr } = await client
+        .from("garage_units")
+        .update({
+          status: "OUT",
+          district: handover.district,
+          hub_garage_id: handover.garage_id,
+          assigned_order_id: orderId,
+          delivery_boy_id: deliveryBoy.id || null,
+          delivery_boy_name: deliveryBoy.name,
+          last_out_at: nowIso
+        })
+        .in("garage_id", expectedIds);
+      if (updUnitErr) return { ok: false, error: updUnitErr.message };
+
+      const txRows = (units || []).map((u) => ({
+        id: `TX-OUT-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`.toUpperCase(),
+        garage_id: u.garage_id,
+        product_id: u.product_id,
+        product_title: u.product_title,
+        order_id: orderId,
+        delivery_boy_id: deliveryBoy.id || null,
+        delivery_boy_name: deliveryBoy.name,
+        action: "OUT",
+        status: "CONFIRMED",
+        qty: 1,
+        action_time: nowIso,
+        confirmed_at: nowIso,
+        hub_garage_id: handover.garage_id,
+        district: handover.district,
+        incharge_id: handover.incharge_id,
+        incharge_name: handover.incharge_name,
+        note: `QR Scanned & collected by ${deliveryBoy.name} from ${handover.garage_name}`
+      }));
+      if (txRows.length > 0) {
+        await client.from("garage_transactions").insert(txRows);
+      }
+
+      const { error: hUpdErr } = await client
+        .from("garage_handovers")
+        .update({
+          status: "COLLECTED",
+          delivery_boy_id: deliveryBoy.id || null,
+          delivery_boy_name: deliveryBoy.name,
+          collected_date: collectedDate,
+          collected_time: collectedTime,
+          collected_at: nowIso
+        })
+        .eq("order_id", orderId);
+      if (hUpdErr) return { ok: false, error: hUpdErr.message };
+
+      const { data: ordRow } = await client.from("orders").select("status_history").eq("id", orderId).maybeSingle();
+      const prevHist = (ordRow && Array.isArray(ordRow.status_history)) ? ordRow.status_history : [];
+      await client
+        .from("orders")
+        .update({
+          status: "Product Collected from Garage",
+          delivered_by: deliveryBoy.name,
+          status_history: [
+            ...prevHist,
+            {
+              stage: "Product Collected from Garage",
+              time: nowIso,
+              note: `Order collected from ${handover.garage_name} by ${deliveryBoy.name} (${cleanScanned})`
+            }
+          ]
+        })
+        .eq("id", orderId);
+
+      return {
+        ok: true,
+        garageName: handover.garage_name,
+        deliveryBoyName: deliveryBoy.name,
+        collectedDate,
+        collectedTime
+      };
+    },
+
+    subscribeHandoverRealtime(onChange) {
+      if (!client || typeof onChange !== "function") return () => {};
+      const channel = client
+        .channel(`sh-handover-${Math.random().toString(36).slice(2, 8)}`)
+        .on("postgres_changes", { event: "*", schema: "public", table: "garage_handovers" }, () => onChange())
+        .on("postgres_changes", { event: "*", schema: "public", table: "orders" }, () => onChange())
+        .subscribe();
+      return () => {
+        try {
+          client.removeChannel(channel);
+        } catch (e) {}
+      };
     }
   };
 })();

@@ -32,6 +32,89 @@
     return isoOrStr;
   }
 
+  function QrCameraScannerModal({ order, handover, onVerifiedCode, onClose }) {
+    const [camError, setCamError] = useState("");
+    const [manualCode, setManualCode] = useState("");
+    const [verifying, setVerifying] = useState(false);
+    const scannerRef = React.useRef(null);
+    const regionId = `sh-qr-reader-${order.id}`;
+
+    useEffect(() => {
+      let cancelled = false;
+      if (window.Html5Qrcode) {
+        const html5Qr = new window.Html5Qrcode(regionId);
+        scannerRef.current = html5Qr;
+        html5Qr
+          .start(
+            { facingMode: "environment" },
+            { fps: 10, qrbox: { width: 230, height: 230 } },
+            async (decodedText) => {
+              if (cancelled || verifying) return;
+              setVerifying(true);
+              try {
+                await html5Qr.stop();
+              } catch (e) {}
+              const errMsg = await onVerifiedCode(order.id, decodedText);
+              if (errMsg && !cancelled) {
+                setCamError(errMsg);
+                setVerifying(false);
+              }
+            },
+            () => {}
+          )
+          .catch(() => {
+            if (!cancelled) {
+              setCamError("Mobile camera unavailable or permission denied. You can also enter the scanned QR code below.");
+            }
+          });
+      } else {
+        setCamError("QR camera library still loading. Use manual entry below if needed.");
+      }
+      return () => {
+        cancelled = true;
+        if (scannerRef.current) {
+          try {
+            scannerRef.current.stop().catch(() => {});
+          } catch (e) {}
+        }
+      };
+    }, [order.id]);
+
+    async function handleManualSubmit(e) {
+      e.preventDefault();
+      if (!manualCode.trim()) return;
+      setVerifying(true);
+      setCamError("");
+      const errMsg = await onVerifiedCode(order.id, manualCode);
+      setVerifying(false);
+      if (errMsg) setCamError(errMsg);
+    }
+
+    return h(
+      "div",
+      { className: "backdrop", role: "dialog", "aria-modal": "true", style: { zIndex: 9999 } },
+      h(
+        "div",
+        { className: "modal-card compact", style: { width: "min(440px, 100%)", padding: "20px" } },
+        h(
+          "div",
+          { style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" } },
+          h("h3", { style: { margin: 0, fontSize: "1.05rem", color: "#18122b" } }, `📷 Scan Product QR • ${order.id}`),
+          h("button", { type: "button", className: "btn-secondary", style: { padding: "4px 10px", fontSize: "0.78rem" }, onClick: onClose }, "Close")
+        ),
+        h("div", { style: { fontSize: "0.8rem", color: "#6b677e", marginBottom: "10px" } }, `Garage: ${handover.garage_name} • Point your mobile camera at the QR code attached to the physical product.`),
+        h("div", { id: regionId, style: { width: "100%", minHeight: "220px", borderRadius: "12px", overflow: "hidden", background: "#111827", marginBottom: "10px" } }),
+        camError && h("div", { style: { color: "#b91c1c", background: "#fef2f2", border: "1px solid #fecaca", padding: "8px 10px", borderRadius: "8px", fontSize: "0.78rem", fontWeight: 700, marginBottom: "10px" } }, camError),
+        h(
+          "form",
+          { onSubmit: handleManualSubmit, style: { display: "flex", gap: "8px" } },
+          h("input", { className: "form-input", placeholder: "Or enter scanned QR code...", value: manualCode, onChange: (e) => setManualCode(e.target.value.toUpperCase()) }),
+          h("button", { type: "submit", className: "btn-primary-cta", style: { width: "auto" }, disabled: verifying }, verifying ? "Verifying..." : "Verify")
+        )
+      )
+    );
+  }
+
   function DeliveryApp() {
     const { ShopHuntMark, TruckIcon, CheckCircleIcon, PackageIcon, ClockIcon, MenuIcon } = window.AMAZORA_ICONS;
     const isSupa = Boolean(window.SHOPHUNT_SUPABASE && window.SHOPHUNT_SUPABASE.isConfigured());
@@ -53,6 +136,8 @@
     const [orderItemsMap, setOrderItemsMap] = useState({});
     const [garageUnitsMap, setGarageUnitsMap] = useState({});
     const [garageTransactions, setGarageTransactions] = useState([]);
+    const [handovers, setHandovers] = useState([]);
+    const [qrScanTarget, setQrScanTarget] = useState(null);
     const [loading, setLoading] = useState(false);
 
     const [directActionOrderId, setDirectActionOrderId] = useState("");
@@ -65,6 +150,7 @@
     const [verifyInputs, setVerifyInputs] = useState({});
     const [verifyErrors, setVerifyErrors] = useState({});
     const [actionErrors, setActionErrors] = useState({});
+    const [popupAlert, setPopupAlert] = useState(null);
     const [toast, setToast] = useState(null);
 
     function notify(msg, isError = false) {
@@ -87,11 +173,12 @@
         return;
       }
       if (!silent) setLoading(true);
-      const [ordRes, oiRes, guRes, txRes] = await Promise.all([
+      const [ordRes, oiRes, guRes, txRes, hndRes] = await Promise.all([
         window.SHOPHUNT_SUPABASE.fetchAllOrders(),
         window.SHOPHUNT_SUPABASE.fetchOrderItemsMap(),
         window.SHOPHUNT_SUPABASE.fetchGarageUnits(),
-        window.SHOPHUNT_SUPABASE.fetchGarageTransactions()
+        window.SHOPHUNT_SUPABASE.fetchGarageTransactions(),
+        window.SHOPHUNT_SUPABASE.fetchGarageHandovers()
       ]);
 
       if (ordRes.ok) setOrders(ordRes.data);
@@ -99,6 +186,7 @@
 
       if (oiRes.ok) setOrderItemsMap(oiRes.data || {});
       if (txRes.ok) setGarageTransactions(txRes.data || []);
+      if (hndRes.ok) setHandovers(hndRes.data || []);
 
       if (guRes.ok) {
         const uMap = {};
@@ -129,9 +217,44 @@
     useEffect(() => {
       if (!deliveryUser) return;
       loadOrders(false);
-      const timer = setInterval(() => loadOrders(true), 10000);
-      return () => clearInterval(timer);
+      const unsub = window.SHOPHUNT_SUPABASE.subscribeHandoverRealtime(() => {
+        loadOrders(true);
+      });
+      const timer = setInterval(() => loadOrders(true), 4000);
+      return () => {
+        unsub();
+        clearInterval(timer);
+      };
     }, [deliveryUser]);
+
+    const handoversMap = useMemo(() => {
+      const m = {};
+      (handovers || []).forEach((hd) => {
+        m[hd.order_id] = hd;
+      });
+      return m;
+    }, [handovers]);
+
+    async function handleQrVerifiedCollect(orderId, scannedCode) {
+      const res = await window.SHOPHUNT_SUPABASE.verifyQrAndCollectHandover({
+        orderId,
+        scannedCode,
+        deliveryBoy: deliveryUser
+      });
+      if (!res.ok) {
+        notify(res.error || "QR verification failed", true);
+        return res.error || "QR verification failed";
+      }
+      setQrScanTarget(null);
+      setPopupAlert({
+        icon: "📦",
+        title: `Order Collected from ${res.garageName}!`,
+        message: `QR verified for Order ${orderId}. Collected on ${res.collectedDate} at ${res.collectedTime}.`,
+        emerald: true
+      });
+      await loadOrders(true);
+      return null;
+    }
 
     // Strictly only this delivery partner's district orders
     const myDistrictOrders = useMemo(() => {
@@ -435,7 +558,11 @@
         notify(res.error || "Could not mark Out for Delivery", true);
         return;
       }
-      notify(`Order ${order.id} is Out for Delivery! OTP is now visible on the customer's My Orders page.`);
+      setPopupAlert({
+        icon: "🚚",
+        title: "Order Out for Delivery!",
+        message: `Order ${order.id} is now Out for Delivery. The OTP is visible on the customer's My Orders page.`
+      });
       await loadOrders();
     }
 
@@ -469,7 +596,12 @@
         return;
       }
 
-      notify(`OTP successfully matched! Order ${order.id} is Delivered and OTP has been erased.`);
+      setPopupAlert({
+        icon: "🎉",
+        title: "Order Delivered!",
+        message: `OTP successfully matched! Order ${order.id} is Delivered and OTP has been erased.`,
+        emerald: true
+      });
       await loadOrders();
     }
 
@@ -667,6 +799,34 @@
             h(
               "main",
               { className: "dash-content" },
+              qrScanTarget &&
+                h(QrCameraScannerModal, {
+                  order: qrScanTarget.order,
+                  handover: qrScanTarget.handover,
+                  onVerifiedCode: handleQrVerifiedCollect,
+                  onClose: () => setQrScanTarget(null)
+                }),
+              popupAlert &&
+                h(
+                  "div",
+                  { className: "backdrop", role: "alertdialog", "aria-modal": "true", style: { zIndex: 9999 } },
+                  h(
+                    "div",
+                    { className: "sh-celebrate-card" },
+                    h(
+                      "div",
+                      { className: `sh-celebrate-banner ${popupAlert.emerald ? "emerald" : ""}` },
+                      h("div", { className: "sh-celebrate-badge" }, popupAlert.icon || "✓"),
+                      h("h2", { style: { margin: "0 0 4px", fontSize: "1.22rem", color: "#fff" } }, popupAlert.title)
+                    ),
+                    h(
+                      "div",
+                      { className: "sh-celebrate-body" },
+                      h("p", { style: { fontSize: "0.86rem", color: "#373052", margin: "0 0 16px" } }, popupAlert.message),
+                      h("button", { type: "button", className: "btn-primary-cta", style: { width: "auto" }, onClick: () => setPopupAlert(null) }, "OK, Got It")
+                    )
+                  )
+                ),
               newOrderAlert &&
                 newOrderAlert.length > 0 &&
                 h(
@@ -991,6 +1151,38 @@
                                 )
                               )
                             ),
+
+                            // Garage-to-Delivery Handover Status / QR Scanner
+                            (() => {
+                              const handover = handoversMap[order.id];
+                              if (!handover) return null;
+                              const isAssignedToMe = !handover.delivery_boy_id || handover.delivery_boy_id === deliveryUser.id;
+                              if (handover.status === "COLLECTED") {
+                                return h(
+                                  "div",
+                                  { style: { marginBottom: "10px", padding: "9px 12px", borderRadius: "10px", background: "#ecfdf5", border: "1px solid #a7f3d0", color: "#065f46", fontSize: "0.82rem", fontWeight: 800 } },
+                                  `✓ Order collected from ${handover.garage_name}${handover.collected_date ? ` • ${handover.collected_date} ${handover.collected_time || ""}` : ""}`
+                                );
+                              }
+                              if (handover.status === "PENDING_SCAN" && isAssignedToMe && !isCancelled && !isDelivered) {
+                                return h(
+                                  "div",
+                                  { style: { marginBottom: "10px", padding: "10px 12px", borderRadius: "10px", background: "#fdf2f8", border: "1.5px solid #fbcfe8", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" } },
+                                  h("div", { style: { fontSize: "0.8rem", fontWeight: 700, color: "#9d174d" } }, `📦 Product ready at ${handover.garage_name} — Scan physical QR code to collect`),
+                                  h(
+                                    "button",
+                                    {
+                                      type: "button",
+                                      className: "btn-primary-cta",
+                                      style: { width: "auto", background: "#db2777", padding: "7px 14px", fontSize: "0.8rem" },
+                                      onClick: () => setQrScanTarget({ order, handover })
+                                    },
+                                    "📷 Scan Product QR Code"
+                                  )
+                                );
+                              }
+                              return null;
+                            })(),
 
                             // Action Buttons (Simple & Clear)
                             !isDelivered &&

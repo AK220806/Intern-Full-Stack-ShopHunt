@@ -967,11 +967,13 @@
             placedOrder &&
             h(
               "div",
-              { style: { textAlign: "center", padding: "14px 6px" } },
-              h(CheckCircleIcon, { size: 52, color: "#059669" }),
-              h("h3", { style: { margin: "12px 0 6px", color: "#059669" } }, "You're all set!"),
-              h("p", { style: { fontSize: "0.88rem", color: "#373052", margin: "0 0 12px" } },
-                "Order ", h("strong", null, placedOrder.id), " is confirmed and queued for dispatch."
+              { style: { textAlign: "center", padding: "4px" } },
+              h(
+                "div",
+                { className: "sh-celebrate-banner", style: { borderRadius: "16px", marginBottom: "14px" } },
+                h("div", { className: "sh-celebrate-badge" }, "🎉"),
+                h("h3", { style: { margin: "0 0 4px", fontSize: "1.25rem", color: "#fff" } }, "Your Order Has Been Placed!"),
+                h("div", { style: { fontSize: "0.86rem", color: "rgba(255,255,255,0.92)" } }, `Order ${placedOrder.id} is confirmed and assigned to ${placedOrder.district || "your"} Garage.`)
               ),
               h(
                 "div",
@@ -993,7 +995,7 @@
                       fontSize: "0.78rem"
                     }
                   },
-                  "Your order has been assigned to your District Garage. Your unique Delivery OTP will be generated and displayed in ",
+                  "Your unique Delivery OTP will be generated and displayed in ",
                   h("strong", null, "My Orders"),
                   " once it is Out for Delivery."
                 )
@@ -1643,6 +1645,7 @@
                           h(
                             "div",
                             {
+                              id: `fb-card-${order.id}`,
                               style: {
                                 marginTop: "12px",
                                 padding: "12px 14px",
@@ -1651,6 +1654,12 @@
                                 borderRadius: "12px"
                               }
                             },
+                            h(
+                              "div",
+                              { style: { fontSize: "0.8rem", fontWeight: 800, color: "#059669", marginBottom: "6px", display: "flex", alignItems: "center", gap: "6px" } },
+                              h(CheckCircleIcon, { size: 15 }),
+                              "✓ Order Received — OTP Verified & Delivered!"
+                            ),
                             submittedFeedbackOrderIds.includes(order.id)
                               ? h(
                                   "div",
