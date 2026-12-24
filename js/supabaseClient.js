@@ -1647,7 +1647,8 @@
         ? handover.product_unique_ids.map((x) => String(x).trim().toUpperCase())
         : [String(handover.product_unique_id || "").trim().toUpperCase()];
 
-      if (!expectedIds.includes(cleanScanned)) {
+      const matchedId = expectedIds.find((id) => cleanScanned === id || cleanScanned.includes(id));
+      if (!matchedId) {
         return {
           ok: false,
           error: "Invalid QR Code – Product ID Mismatch"

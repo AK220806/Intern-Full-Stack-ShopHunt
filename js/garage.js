@@ -48,39 +48,6 @@
     );
   }
 
-  function QrCodeBox({ value, size = 84 }) {
-    const boxRef = React.useRef(null);
-    useEffect(() => {
-      if (!boxRef.current || !value) return;
-      boxRef.current.innerHTML = "";
-      if (window.QRCode) {
-        try {
-          new window.QRCode(boxRef.current, {
-            text: String(value),
-            width: size,
-            height: size,
-            colorDark: "#18122b",
-            colorLight: "#ffffff"
-          });
-          return;
-        } catch (e) {}
-      }
-      const img = document.createElement("img");
-      img.src = `https://api.qrserver.com/v1/create-qr-code/?size=${size}x${size}&data=${encodeURIComponent(String(value))}`;
-      img.alt = `QR ${value}`;
-      img.width = size;
-      img.height = size;
-      boxRef.current.appendChild(img);
-    }, [value, size]);
-
-    return h(
-      "div",
-      { style: { display: "inline-flex", flexDirection: "column", alignItems: "center", padding: "6px", background: "#fff", border: "1px solid #d1d5db", borderRadius: "8px" } },
-      h("div", { ref: boxRef, style: { width: `${size}px`, height: `${size}px`, display: "flex", alignItems: "center", justifyContent: "center" } }),
-      h("span", { style: { fontSize: "0.68rem", fontWeight: 800, color: "#18122b", marginTop: "4px" } }, value)
-    );
-  }
-
   function GarageInchargeApp() {
     const { ShopHuntMark, PackageIcon, CheckCircleIcon, ShieldIcon, TruckIcon, ClockIcon, MenuIcon } = window.AMAZORA_ICONS;
     const isSupa = Boolean(window.SHOPHUNT_SUPABASE && window.SHOPHUNT_SUPABASE.isConfigured());
@@ -110,6 +77,7 @@
     const [pendingOutSearch, setPendingOutSearch] = useState("");
     const [allOrdersSearch, setAllOrdersSearch] = useState("");
     const [outUnitsSearch, setOutUnitsSearch] = useState("");
+    const [takenOutSearch, setTakenOutSearch] = useState("");
     const [cancelledSearch, setCancelledSearch] = useState("");
     const [historySearch, setHistorySearch] = useState("");
     const [quickCodeInput, setQuickCodeInput] = useState("");
@@ -277,6 +245,16 @@
       });
       return m;
     }, [handovers]);
+
+    const districtHandoversCollected = useMemo(() => {
+      if (!incharge) return [];
+      const target = String(incharge.district || "").trim().toLowerCase();
+      return (handovers || []).filter(
+        (hd) =>
+          hd.status === "COLLECTED" &&
+          String(hd.district || "").trim().toLowerCase() === target
+      );
+    }, [handovers, incharge]);
 
     async function handleSubmitHandover(order) {
       const raw = (outIdInputs[order.id] || "")
@@ -481,6 +459,7 @@
                 h("div", { style: { fontSize: "0.73rem", color: "#6b677e", marginTop: "2px" } }, `District: ${incharge.district}`)
               ),
               h("button", { className: `dash-nav-btn ${activeTab === "out_orders" ? "active" : ""}`, onClick: () => { setActiveTab("out_orders"); if (window.innerWidth <= 860) setSidebarOpen(false); } }, h("span", { className: "dash-nav-left" }, h(TruckIcon, { size: 15 }), "Pending Product OUT"), h("span", { className: "dash-nav-count" }, pendingOutOrders.length)),
+              h("button", { className: `dash-nav-btn ${activeTab === "taken_out" ? "active" : ""}`, onClick: () => { setActiveTab("taken_out"); if (window.innerWidth <= 860) setSidebarOpen(false); } }, h("span", { className: "dash-nav-left" }, h(CheckCircleIcon, { size: 15 }), "Product Taken Out"), h("span", { className: "dash-nav-count" }, districtHandoversCollected.length)),
               h("button", { className: `dash-nav-btn ${activeTab === "all_orders" ? "active" : ""}`, onClick: () => { setActiveTab("all_orders"); if (window.innerWidth <= 860) setSidebarOpen(false); } }, h("span", { className: "dash-nav-left" }, h(PackageIcon, { size: 15 }), "Customer Orders"), h("span", { className: "dash-nav-count" }, districtOrders.length)),
               h("button", { className: `dash-nav-btn ${activeTab === "quick_scan" ? "active" : ""}`, onClick: () => { setActiveTab("quick_scan"); if (window.innerWidth <= 860) setSidebarOpen(false); } }, h("span", { className: "dash-nav-left" }, h(ShieldIcon, { size: 15 }), "Code OUT / Return IN"), h("span", { className: "dash-nav-count" }, totalOut)),
               h("button", { className: `dash-nav-btn ${activeTab === "in_returns" ? "active" : ""}`, onClick: () => { setActiveTab("in_returns"); if (window.innerWidth <= 860) setSidebarOpen(false); } }, h("span", { className: "dash-nav-left" }, h(PackageIcon, { size: 15 }), "Cancelled Returns IN"), h("span", { className: "dash-nav-count" }, cancelledReturnOrders.length)),
@@ -630,12 +609,6 @@
                             h("div", { style: { fontSize: "0.82rem", marginBottom: "6px" } }, h("strong", null, "Items: "), (order.items || []).map((it) => `${it.qty}x ${it.title}`).join(", ")),
                             assignedIds.length > 0 &&
                               h("div", { style: { fontSize: "0.78rem", fontWeight: 700, color: "#4f46e5", marginBottom: "8px" } }, `Unique ID(s): ${assignedIds.join(", ")}`),
-                            assignedIds.length > 0 &&
-                              h(
-                                "div",
-                                { style: { display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center", marginBottom: "10px" } },
-                                assignedIds.map((gid) => h(QrCodeBox, { key: gid, value: gid, size: 78 }))
-                              ),
                             handover && handover.status === "COLLECTED"
                               ? h(
                                   "div",
@@ -645,35 +618,86 @@
                               : handover && handover.status === "PENDING_SCAN"
                               ? h(
                                   "div",
-                                  { style: { padding: "12px", borderRadius: "12px", background: "#fdf2f8", border: "1px solid #fbcfe8", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "12px" } },
-                                  h(
-                                    "div",
-                                    { style: { flex: "1 1 200px" } },
-                                    h("div", { style: { color: "#9d174d", fontWeight: 800, fontSize: "0.84rem", marginBottom: "4px" } }, "📱 Generated QR Code Ready for Delivery Boy Scan"),
-                                    h("div", { style: { color: "#831843", fontSize: "0.78rem" } }, `Product ID: ${handover.product_unique_id} — Ask the Delivery Boy to scan this QR code with their mobile camera.`)
-                                  ),
-                                  h(QrCodeBox, { value: handover.product_unique_id, size: 112 })
+                                  { style: { padding: "10px 12px", borderRadius: "10px", background: "#fdf2f8", border: "1px solid #fbcfe8", color: "#9d174d", fontWeight: 700, fontSize: "0.82rem" } },
+                                  `📱 Product ID submitted (${handover.product_unique_id}) — Waiting for Delivery Boy to scan QR code.`
                                 )
                               : h(
                                   "div",
-                                  null,
-                                  h(
-                                    "div",
-                                    { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
-                                    h("input", { className: "form-input", style: { flex: 1, minWidth: "200px" }, placeholder: "Enter Unique Product ID (e.g. SH-9014)", value: outIdInputs[order.id] || "", onChange: (e) => setOutIdInputs((prev) => ({ ...prev, [order.id]: e.target.value.toUpperCase() })) }),
-                                    assignedIds.length > 0 && h("button", { type: "button", className: "btn-secondary", style: { fontSize: "0.76rem" }, onClick: () => setOutIdInputs((prev) => ({ ...prev, [order.id]: assignedIds[0] })) }, "Use Assigned ID"),
-                                    h("button", { type: "button", className: "btn-primary-cta", style: { width: "auto", background: "#7c3aed" }, onClick: () => handleSubmitHandover(order) }, "Generate QR & Submit ID")
-                                  ),
-                                  (outIdInputs[order.id] || "").trim() &&
-                                    h(
-                                      "div",
-                                      { style: { marginTop: "10px", display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" } },
-                                      h(QrCodeBox, { value: (outIdInputs[order.id] || "").trim().toUpperCase(), size: 92 }),
-                                      h("span", { style: { fontSize: "0.78rem", color: "#6b677e" } }, "Live QR preview generated from your entered text")
-                                    )
+                                  { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
+                                  h("input", { className: "form-input", style: { flex: 1, minWidth: "200px" }, placeholder: "Enter Unique Product ID (e.g. SH-9014)", value: outIdInputs[order.id] || "", onChange: (e) => setOutIdInputs((prev) => ({ ...prev, [order.id]: e.target.value.toUpperCase() })) }),
+                                  assignedIds.length > 0 && h("button", { type: "button", className: "btn-secondary", style: { fontSize: "0.76rem" }, onClick: () => setOutIdInputs((prev) => ({ ...prev, [order.id]: assignedIds[0] })) }, "Use Assigned ID"),
+                                  h("button", { type: "button", className: "btn-primary-cta", style: { width: "auto", background: "#7c3aed" }, onClick: () => handleSubmitHandover(order) }, "Submit Product ID")
                                 )
                           );
                         })
+                      )
+                ),
+
+              activeTab === "taken_out" &&
+                h(
+                  "section",
+                  { className: "section-card" },
+                  h(
+                    "div",
+                    { className: "section-header", style: { flexWrap: "wrap", gap: "10px" } },
+                    h("h2", { className: "section-title", style: { margin: 0 } }, `Product Taken Out (${districtHandoversCollected.length})`),
+                    h("input", {
+                      className: "form-input",
+                      style: { width: "240px" },
+                      placeholder: "Search delivery boy, order, ID...",
+                      value: takenOutSearch,
+                      onChange: (e) => setTakenOutSearch(e.target.value)
+                    })
+                  ),
+                  districtHandoversCollected.length === 0
+                    ? h("p", { style: { color: "#6b677e", fontSize: "0.84rem" } }, "No products have been collected by delivery partners yet.")
+                    : h(
+                        "div",
+                        { style: { overflowX: "auto", marginTop: "10px" } },
+                        h(
+                          "table",
+                          { className: "specs-table", style: { width: "100%" } },
+                          h(
+                            "thead",
+                            null,
+                            h(
+                              "tr",
+                              null,
+                              h("th", null, "Order ID"),
+                              h("th", null, "Product Unique ID"),
+                              h("th", null, "Delivery Boy Name"),
+                              h("th", null, "Garage"),
+                              h("th", null, "Collection Date"),
+                              h("th", null, "Collection Time")
+                            )
+                          ),
+                          h(
+                            "tbody",
+                            null,
+                            districtHandoversCollected
+                              .filter((hd) => {
+                                const q = takenOutSearch.trim().toLowerCase();
+                                if (!q) return true;
+                                return (
+                                  String(hd.order_id || "").toLowerCase().includes(q) ||
+                                  String(hd.product_unique_id || "").toLowerCase().includes(q) ||
+                                  String(hd.delivery_boy_name || "").toLowerCase().includes(q)
+                                );
+                              })
+                              .map((hd) =>
+                                h(
+                                  "tr",
+                                  { key: hd.id },
+                                  h("td", { style: { fontWeight: 700 } }, hd.order_id),
+                                  h("td", { style: { fontWeight: 800, color: "#4f46e5" } }, hd.product_unique_id),
+                                  h("td", { style: { fontWeight: 700, color: "#059669" } }, hd.delivery_boy_name),
+                                  h("td", null, hd.garage_name),
+                                  h("td", null, hd.collected_date || "—"),
+                                  h("td", { style: { fontWeight: 700 } }, hd.collected_time || "—")
+                                )
+                              )
+                          )
+                        )
                       )
                 ),
 
