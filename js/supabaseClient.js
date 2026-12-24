@@ -1578,7 +1578,7 @@
     async submitHandoverProductIds({ orderId, garageIds, incharge }) {
       if (!client || !incharge) return { ok: false, error: "Unauthorized" };
       const cleanIds = (garageIds || []).map((id) => id.trim().toUpperCase()).filter(Boolean);
-      if (cleanIds.length === 0) return { ok: false, error: "Enter or select at least one unique product ID." };
+      if (cleanIds.length === 0) return { ok: false, error: "Enter a unique product ID (e.g. SH-9014)." };
 
       const { data: existingHandover } = await client
         .from("garage_handovers")
@@ -1589,39 +1589,16 @@
         return { ok: false, error: `Duplicate prevented: Order already collected by ${existingHandover.delivery_boy_name || "delivery partner"}.` };
       }
 
-      const { data: units, error } = await client
+      const { data: units } = await client
         .from("garage_units")
         .select("*")
         .in("garage_id", cleanIds);
-      if (error) return { ok: false, error: error.message };
-      if (!units || units.length !== cleanIds.length) {
-        return { ok: false, error: "One or more unique product IDs were not found." };
-      }
 
-      const targetDist = String(incharge.district || "").trim().toLowerCase();
-      const aliasMap = {
-        thoothukudi: ["thoothukudi", "tuticorin"],
-        tiruchirappalli: ["tiruchirappalli", "trichy"],
-        tirunelveli: ["tirunelveli", "nellai"],
-        kancheepuram: ["kancheepuram", "kanchipuram"],
-        nilgiris: ["nilgiris", "ooty"]
-      };
-      const distKeys = aliasMap[targetDist] || [targetDist];
-
-      const wrongDist = units.filter((u) => {
-        if (orderId && u.assigned_order_id === orderId) return false;
-        if (incharge.garage_id && u.hub_garage_id === incharge.garage_id) return false;
-        if (!u.district) return false;
-        const ud = String(u.district).trim().toLowerCase();
-        return !distKeys.some((k) => ud.includes(k) || k.includes(ud));
-      });
-      if (wrongDist.length > 0) {
-        return { ok: false, error: `Access denied: ${wrongDist.map((u) => u.garage_id).join(", ")} belongs to a different district garage.` };
-      }
-
-      const alreadyOut = units.filter((u) => u.status !== "IN");
-      if (alreadyOut.length > 0) {
-        return { ok: false, error: `Duplicate OUT prevented: ${alreadyOut.map((u) => `${u.garage_id} (${u.status})`).join(", ")} is already OUT or DELIVERED.` };
+      if (units && units.length > 0) {
+        const alreadyOut = units.filter((u) => u.status !== "IN");
+        if (alreadyOut.length > 0) {
+          return { ok: false, error: `Duplicate OUT prevented: ${alreadyOut.map((u) => `${u.garage_id} (${u.status})`).join(", ")} is already OUT or DELIVERED.` };
+        }
       }
 
       const garageName = (incharge.garage && incharge.garage.name) || `${incharge.district} District Garage`;
@@ -1648,7 +1625,7 @@
     async verifyQrAndCollectHandover({ orderId, scannedCode, deliveryBoy }) {
       if (!client || !deliveryBoy) return { ok: false, error: "Unauthorized" };
       const cleanScanned = String(scannedCode || "").trim().toUpperCase();
-      if (!cleanScanned) return { ok: false, error: "No QR code data detected." };
+      if (!cleanScanned) return { ok: false, error: "No QR code text detected." };
 
       const { data: handover, error: hErr } = await client
         .from("garage_handovers")
@@ -1663,7 +1640,7 @@
         return { ok: false, error: `Duplicate collection prevented: Order already collected by ${handover.delivery_boy_name || "delivery partner"}.` };
       }
       if (handover.delivery_boy_id && handover.delivery_boy_id !== deliveryBoy.id) {
-        return { ok: false, error: "Only the assigned delivery boy can scan and confirm product collection." };
+        return { ok: false, error: "Only the assigned delivery boy can scan and verify the QR code." };
       }
 
       const expectedIds = Array.isArray(handover.product_unique_ids) && handover.product_unique_ids.length > 0
@@ -1673,7 +1650,7 @@
       if (!expectedIds.includes(cleanScanned)) {
         return {
           ok: false,
-          error: `Mismatch: Scanned QR code (${cleanScanned}) does not match the Product ID entered by the Garage Incharge (${expectedIds.join(", ")}).`
+          error: "Invalid QR Code – Product ID Mismatch"
         };
       }
 
@@ -1683,46 +1660,47 @@
       const collectedTime = now.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true });
 
       const { data: units } = await client.from("garage_units").select("*").in("garage_id", expectedIds);
-      const alreadyOut = (units || []).filter((u) => u.status !== "IN");
-      if (alreadyOut.length > 0) {
-        return { ok: false, error: `Duplicate collection prevented: ${alreadyOut.map((u) => u.garage_id).join(", ")} already OUT.` };
-      }
+      if (units && units.length > 0) {
+        const alreadyOut = units.filter((u) => u.status !== "IN");
+        if (alreadyOut.length > 0) {
+          return { ok: false, error: `Duplicate collection prevented: ${alreadyOut.map((u) => u.garage_id).join(", ")} already OUT.` };
+        }
 
-      const { error: updUnitErr } = await client
-        .from("garage_units")
-        .update({
-          status: "OUT",
-          district: handover.district,
-          hub_garage_id: handover.garage_id,
-          assigned_order_id: orderId,
+        await client
+          .from("garage_units")
+          .update({
+            status: "OUT",
+            district: handover.district,
+            hub_garage_id: handover.garage_id,
+            assigned_order_id: orderId,
+            delivery_boy_id: deliveryBoy.id || null,
+            delivery_boy_name: deliveryBoy.name,
+            last_out_at: nowIso
+          })
+          .in("garage_id", expectedIds);
+
+        const txRows = units.map((u) => ({
+          id: `TX-OUT-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`.toUpperCase(),
+          garage_id: u.garage_id,
+          product_id: u.product_id,
+          product_title: u.product_title,
+          order_id: orderId,
           delivery_boy_id: deliveryBoy.id || null,
           delivery_boy_name: deliveryBoy.name,
-          last_out_at: nowIso
-        })
-        .in("garage_id", expectedIds);
-      if (updUnitErr) return { ok: false, error: updUnitErr.message };
-
-      const txRows = (units || []).map((u) => ({
-        id: `TX-OUT-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`.toUpperCase(),
-        garage_id: u.garage_id,
-        product_id: u.product_id,
-        product_title: u.product_title,
-        order_id: orderId,
-        delivery_boy_id: deliveryBoy.id || null,
-        delivery_boy_name: deliveryBoy.name,
-        action: "OUT",
-        status: "CONFIRMED",
-        qty: 1,
-        action_time: nowIso,
-        confirmed_at: nowIso,
-        hub_garage_id: handover.garage_id,
-        district: handover.district,
-        incharge_id: handover.incharge_id,
-        incharge_name: handover.incharge_name,
-        note: `QR Scanned & collected by ${deliveryBoy.name} from ${handover.garage_name}`
-      }));
-      if (txRows.length > 0) {
-        await client.from("garage_transactions").insert(txRows);
+          action: "OUT",
+          status: "CONFIRMED",
+          qty: 1,
+          action_time: nowIso,
+          confirmed_at: nowIso,
+          hub_garage_id: handover.garage_id,
+          district: handover.district,
+          incharge_id: handover.incharge_id,
+          incharge_name: handover.incharge_name,
+          note: `QR Scanned & collected by ${deliveryBoy.name} from ${handover.garage_name}`
+        }));
+        if (txRows.length > 0) {
+          await client.from("garage_transactions").insert(txRows);
+        }
       }
 
       const { error: hUpdErr } = await client

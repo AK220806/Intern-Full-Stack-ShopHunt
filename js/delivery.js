@@ -102,7 +102,7 @@
           h("h3", { style: { margin: 0, fontSize: "1.05rem", color: "#18122b" } }, `📷 Scan Product QR • ${order.id}`),
           h("button", { type: "button", className: "btn-secondary", style: { padding: "4px 10px", fontSize: "0.78rem" }, onClick: onClose }, "Close")
         ),
-        h("div", { style: { fontSize: "0.8rem", color: "#6b677e", marginBottom: "10px" } }, `Garage: ${handover.garage_name} • Point your mobile camera at the QR code attached to the physical product.`),
+        h("div", { style: { fontSize: "0.8rem", color: "#6b677e", marginBottom: "10px" } }, `Garage: ${handover.garage_name} • Scan the QR code generated on the Garage Incharge's screen using your mobile camera.`),
         h("div", { id: regionId, style: { width: "100%", minHeight: "220px", borderRadius: "12px", overflow: "hidden", background: "#111827", marginBottom: "10px" } }),
         camError && h("div", { style: { color: "#b91c1c", background: "#fef2f2", border: "1px solid #fecaca", padding: "8px 10px", borderRadius: "8px", fontSize: "0.78rem", fontWeight: 700, marginBottom: "10px" } }, camError),
         h(
@@ -247,9 +247,9 @@
       }
       setQrScanTarget(null);
       setPopupAlert({
-        icon: "📦",
-        title: `Order Collected from ${res.garageName}!`,
-        message: `QR verified for Order ${orderId}. Collected on ${res.collectedDate} at ${res.collectedTime}.`,
+        icon: "✓",
+        title: "Valid QR Code – Product ID Verified",
+        message: `Order collected from ${res.garageName} on ${res.collectedDate} at ${res.collectedTime}.`,
         emerald: true
       });
       await loadOrders(true);

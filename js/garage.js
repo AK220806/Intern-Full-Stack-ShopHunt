@@ -645,15 +645,32 @@
                               : handover && handover.status === "PENDING_SCAN"
                               ? h(
                                   "div",
-                                  { style: { padding: "10px 12px", borderRadius: "10px", background: "#fdf2f8", border: "1px solid #fbcfe8", color: "#9d174d", fontWeight: 700, fontSize: "0.82rem" } },
-                                  `📱 Product ID submitted (${(handover.product_unique_ids || [handover.product_unique_id]).join(", ")}) — Waiting for Delivery Boy to scan physical QR code...`
+                                  { style: { padding: "12px", borderRadius: "12px", background: "#fdf2f8", border: "1px solid #fbcfe8", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "12px" } },
+                                  h(
+                                    "div",
+                                    { style: { flex: "1 1 200px" } },
+                                    h("div", { style: { color: "#9d174d", fontWeight: 800, fontSize: "0.84rem", marginBottom: "4px" } }, "📱 Generated QR Code Ready for Delivery Boy Scan"),
+                                    h("div", { style: { color: "#831843", fontSize: "0.78rem" } }, `Product ID: ${handover.product_unique_id} — Ask the Delivery Boy to scan this QR code with their mobile camera.`)
+                                  ),
+                                  h(QrCodeBox, { value: handover.product_unique_id, size: 112 })
                                 )
                               : h(
                                   "div",
-                                  { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
-                                  h("input", { className: "form-input", style: { flex: 1, minWidth: "200px" }, placeholder: "Enter Unique Product ID (SH-XX-10001)", value: outIdInputs[order.id] || "", onChange: (e) => setOutIdInputs((prev) => ({ ...prev, [order.id]: e.target.value })) }),
-                                  assignedIds.length > 0 && h("button", { type: "button", className: "btn-secondary", style: { fontSize: "0.76rem" }, onClick: () => setOutIdInputs((prev) => ({ ...prev, [order.id]: assignedIds.join(", ") })) }, "Auto-Fill ID"),
-                                  h("button", { type: "button", className: "btn-primary-cta", style: { width: "auto", background: "#7c3aed" }, onClick: () => handleSubmitHandover(order) }, "Submit Product ID for QR Scan")
+                                  null,
+                                  h(
+                                    "div",
+                                    { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
+                                    h("input", { className: "form-input", style: { flex: 1, minWidth: "200px" }, placeholder: "Enter Unique Product ID (e.g. SH-9014)", value: outIdInputs[order.id] || "", onChange: (e) => setOutIdInputs((prev) => ({ ...prev, [order.id]: e.target.value.toUpperCase() })) }),
+                                    assignedIds.length > 0 && h("button", { type: "button", className: "btn-secondary", style: { fontSize: "0.76rem" }, onClick: () => setOutIdInputs((prev) => ({ ...prev, [order.id]: assignedIds[0] })) }, "Use Assigned ID"),
+                                    h("button", { type: "button", className: "btn-primary-cta", style: { width: "auto", background: "#7c3aed" }, onClick: () => handleSubmitHandover(order) }, "Generate QR & Submit ID")
+                                  ),
+                                  (outIdInputs[order.id] || "").trim() &&
+                                    h(
+                                      "div",
+                                      { style: { marginTop: "10px", display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" } },
+                                      h(QrCodeBox, { value: (outIdInputs[order.id] || "").trim().toUpperCase(), size: 92 }),
+                                      h("span", { style: { fontSize: "0.78rem", color: "#6b677e" } }, "Live QR preview generated from your entered text")
+                                    )
                                 )
                           );
                         })
