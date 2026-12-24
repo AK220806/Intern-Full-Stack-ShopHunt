@@ -435,19 +435,19 @@
         notify(res.error || "Could not mark Out for Delivery", true);
         return;
       }
-      notify(`Order ${order.id} is Out for Delivery! Generated OTP: ${res.otp}`);
+      notify(`Order ${order.id} is Out for Delivery! OTP is now visible on the customer's My Orders page.`);
       await loadOrders();
     }
 
     async function handleVerifyDelivery(order) {
       const entry = verifyInputs[order.id] || {};
-      const enteredPhone = (entry.phone || "").trim();
+      const enteredPhone = (entry.phone || order.customerPhone || "").trim();
       const enteredOtp = (entry.otp || "").trim();
 
-      if (!enteredOtp || !enteredPhone) {
+      if (!enteredOtp) {
         setVerifyErrors((prev) => ({
           ...prev,
-          [order.id]: "Enter both Customer Phone Number and Delivery OTP."
+          [order.id]: "Enter the Customer's Delivery OTP."
         }));
         return;
       }
@@ -464,16 +464,12 @@
       if (!res.ok) {
         setVerifyErrors((prev) => ({
           ...prev,
-          [order.id]: res.error || "OTP verification failed."
+          [order.id]: res.error || "Invalid OTP. Please try again."
         }));
         return;
       }
 
-      notify(
-        res.completed
-          ? `Order ${order.id} verified by both parties, OTP invalidated & marked Delivered!`
-          : `Partner confirmation saved for ${order.id}! Waiting for customer confirmation.`
-      );
+      notify(`OTP successfully matched! Order ${order.id} is Delivered and OTP has been erased.`);
       await loadOrders();
     }
 
@@ -914,8 +910,7 @@
                           const assignedIds = getOrderAssignedGarageIds(order);
                           const inUnits = assignedIds.filter((gid) => !garageUnitsMap[gid] || garageUnitsMap[gid].status === "IN");
                           const outUnits = assignedIds.filter((gid) => garageUnitsMap[gid] && garageUnitsMap[gid].status === "OUT");
-                          const firstItem = (order.items || [])[0];
-                          const extraItemsCount = Math.max(0, (order.items || []).length - 1);
+                          const customerName = String(order.shippingTo || "").split(",")[0].trim() || "Customer";
 
                           return h(
                             "div",
@@ -929,30 +924,35 @@
                                 boxShadow: "0 2px 8px rgba(24, 18, 43, 0.04)"
                               }
                             },
-                            // Clean Top Row: Number Badge, Order ID, Amount, Status
+                            // 1st: Customer Name & Phone Number, Status
                             h(
                               "div",
-                              { style: { display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "10px" } },
+                              { style: { display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "8px" } },
                               h(
                                 "div",
                                 { style: { display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" } },
                                 h("span", { style: { width: "28px", height: "28px", borderRadius: "999px", background: "linear-gradient(135deg, #4f46e5 0%, #db2777 100%)", color: "#fff", fontWeight: 800, fontSize: "0.84rem", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 } }, idx + 1),
-                                h("strong", { style: { fontSize: "1rem", color: "#18122b" } }, order.id),
-                                h("span", { style: { fontSize: "0.86rem", fontWeight: 700, color: "#4f46e5" } }, formatInr(order.total))
+                                h(
+                                  "div",
+                                  null,
+                                  h("div", { style: { fontWeight: 800, fontSize: "1rem", color: "#18122b" } }, customerName),
+                                  h("div", { style: { fontSize: "0.82rem", color: "#059669", fontWeight: 700 } }, `📞 ${order.customerPhone || "N/A"}`)
+                                )
                               ),
                               h("span", { className: getStatusBadgeClass(order.status) }, isCancelled ? "CANCELLED" : order.status)
                             ),
 
-                            // Clean Product Line + View Full Details Button
+                            // 2nd: Order ID, Ordered Items & Unique IDs + Map / Full Details
                             h(
                               "div",
-                              { style: { display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "12px" } },
+                              { style: { display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "12px", paddingTop: "8px", borderTop: "1px solid #f4f2fa" } },
                               h(
                                 "div",
-                                { style: { fontSize: "0.85rem", color: "#373052" } },
-                                firstItem ? `${firstItem.qty}x ${firstItem.title}${extraItemsCount > 0 ? ` (+${extraItemsCount} more)` : ""}` : "Order Items",
-                                order.status === "Out for Delivery" && order.deliveryOtp &&
-                                  h("span", { style: { marginLeft: "10px", background: "#fdf2f8", color: "#9d174d", border: "1px solid #fbcfe8", padding: "2px 8px", borderRadius: "6px", fontWeight: 700, fontSize: "0.78rem" } }, `OTP: ${order.deliveryOtp}`)
+                                { style: { fontSize: "0.84rem", color: "#373052" } },
+                                h("div", { style: { marginBottom: "3px" } }, h("strong", null, `Order ID: ${order.id}`), " • ", h("strong", { style: { color: "#4f46e5" } }, formatInr(order.total))),
+                                h("div", null, (order.items || []).map((it) => `${it.qty}x ${it.title}`).join(", ")),
+                                assignedIds.length > 0 &&
+                                  h("div", { style: { fontSize: "0.76rem", color: "#4f46e5", fontWeight: 700, marginTop: "3px" } }, `Unique ID(s): ${assignedIds.join(", ")}`)
                               ),
                               h(
                                 "div",
@@ -1029,16 +1029,19 @@
                               h(
                                 "div",
                                 { style: { marginTop: "10px", padding: "10px", background: "#faf9fd", borderRadius: "10px", border: "1px solid #efedf6" } },
-                                h("div", { style: { fontSize: "0.78rem", fontWeight: 700, marginBottom: "8px" } }, "Verify Phone & OTP to Deliver:"),
-                                order.otpVerifiedByDelivery
-                                  ? h("div", { style: { fontSize: "0.8rem", color: "#059669", fontWeight: 700 } }, "You confirmed! Waiting for customer confirmation.")
-                                  : h(
-                                      "div",
-                                      { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
-                                      h("input", { className: "form-input", style: { flex: 1, minWidth: "140px" }, placeholder: "Customer Phone", value: entry.phone || "", onChange: (e) => setOrderField(order.id, "phone", e.target.value.replace(/\D/g, "").slice(0, 10)) }),
-                                      h("input", { className: "form-input", style: { width: "120px" }, placeholder: "6-digit OTP", value: entry.otp || "", onChange: (e) => setOrderField(order.id, "otp", e.target.value.replace(/\D/g, "").slice(0, 6)) }),
-                                      h("button", { className: "btn-primary-cta", style: { width: "auto" }, onClick: () => handleVerifyDelivery(order) }, "Verify & Deliver")
-                                    ),
+                                h("div", { style: { fontSize: "0.78rem", fontWeight: 700, marginBottom: "8px" } }, "Ask Customer for Delivery OTP & Enter Below:"),
+                                h(
+                                  "div",
+                                  { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
+                                  h("input", {
+                                    className: "form-input",
+                                    style: { width: "160px" },
+                                    placeholder: "Enter 6-digit OTP",
+                                    value: entry.otp || "",
+                                    onChange: (e) => setOrderField(order.id, "otp", e.target.value.replace(/\D/g, "").slice(0, 6))
+                                  }),
+                                  h("button", { className: "btn-primary-cta", style: { width: "auto" }, onClick: () => handleVerifyDelivery(order) }, "Verify OTP & Deliver")
+                                ),
                                 err && h("div", { style: { color: "#e11d48", fontSize: "0.78rem", marginTop: "6px", fontWeight: 600 } }, err)
                               ),
 

@@ -628,6 +628,7 @@
         onOpenLocation: () => setLocationOpen(true),
         onOpenAccount: () => setAccountOpen(true),
         onOpenOrders: () => {
+          setTrackingOrder(null);
           setActiveView("orders");
           refreshCustomerOrders();
           window.scrollTo({ top: 0, behavior: "smooth" });
@@ -643,7 +644,21 @@
         onOpenDepartments: () => setDeptDrawerOpen(true)
       }),
 
-      activeView === "orders"
+      trackingOrder
+        ? h(
+            "main",
+            { className: "page-container" },
+            h(OrderTrackingModal, {
+              order: trackingOrder,
+              onRefreshOrder: refreshCustomerOrders,
+              onClose: () => {
+                setTrackingOrder(null);
+                setActiveView("orders");
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }
+            })
+          )
+        : activeView === "orders"
         ? h(
             "main",
             { className: "page-container" },
@@ -656,7 +671,10 @@
               onRefreshOrders: refreshCustomerOrders,
               onConfirmCustomerOtp: confirmCustomerDeliveryOtp,
               onCancelOrder: cancelOrder,
-              onTrackOrder: (ord) => setTrackingOrder(ord),
+              onTrackOrder: (ord) => {
+                setTrackingOrder(ord);
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              },
               onBackToStore: () => {
                 setActiveView("store");
                 window.scrollTo({ top: 0, behavior: "smooth" });
@@ -942,13 +960,6 @@
             window.scrollTo({ top: 0, behavior: "smooth" });
           },
           onClose: () => setCheckoutTotals(null)
-        }),
-
-      trackingOrder &&
-        h(OrderTrackingModal, {
-          order: trackingOrder,
-          onRefreshOrder: refreshCustomerOrders,
-          onClose: () => setTrackingOrder(null)
         }),
 
       ordersOpen &&

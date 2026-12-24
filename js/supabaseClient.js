@@ -1200,27 +1200,24 @@
       }
 
       const nowIso = new Date().toISOString();
-      const bothConfirmed = Boolean(ord.otp_verified_by_customer);
       const prevHist = Array.isArray(ord.status_history) ? ord.status_history : [];
       const updatePayload = {
         otp_verified_by_delivery: true,
-        delivered_by: deliveryBoy ? deliveryBoy.name : ord.delivered_by
-      };
-
-      if (bothConfirmed) {
-        updatePayload.status = "Delivered";
-        updatePayload.delivery_otp = null;
-        updatePayload.delivered_at = nowIso;
-        updatePayload.status_history = [
+        otp_verified_by_customer: true,
+        delivered_by: deliveryBoy ? deliveryBoy.name : ord.delivered_by,
+        status: "Delivered",
+        delivery_otp: null,
+        delivered_at: nowIso,
+        status_history: [
           ...prevHist,
-          { stage: "Delivered", time: nowIso, note: `Confirmed by both customer and ${deliveryBoy ? deliveryBoy.name : "delivery partner"}` }
-        ];
-      }
+          { stage: "Delivered", time: nowIso, note: `OTP matched & delivered by ${deliveryBoy ? deliveryBoy.name : "delivery partner"}` }
+        ]
+      };
 
       const { error } = await client.from("orders").update(updatePayload).eq("id", orderId);
       if (error) return { ok: false, error: error.message };
-      if (bothConfirmed) await this.markOrderUnitsDelivered(orderId);
-      return { ok: true, completed: bothConfirmed };
+      await this.markOrderUnitsDelivered(orderId);
+      return { ok: true, completed: true };
     },
 
     async deliveryInGarageUnits({ orderId, garageIds, deliveryBoy }) {

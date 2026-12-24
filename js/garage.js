@@ -508,20 +508,28 @@
                                 .map((u) => u.garage_id)
                             );
                           }
+                          const customerName = String(order.shippingTo || "").split(",")[0].trim() || "Customer";
                           return h(
                             "div",
                             { key: order.id, style: { border: "1px solid #e6e3ef", borderRadius: "12px", padding: "14px", background: "#fff" } },
                             h(
                               "div",
                               { style: { display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "6px" } },
-                              h("div", { style: { display: "flex", alignItems: "center", gap: "8px" } }, h("strong", null, order.id), h("span", { className: `sh-status-badge ${String(order.status || "").toLowerCase().includes("pending") ? "sh-status-pending" : "sh-status-confirmed"}` }, order.status)),
-                              h("span", { style: { fontSize: "0.8rem", color: "#6b677e" } }, formatDateTime(order.createdAt || order.date))
+                              h(
+                                "div",
+                                null,
+                                h("div", { style: { fontWeight: 800, fontSize: "0.95rem", color: "#18122b" } }, customerName, order.customerPhone ? ` • 📞 ${order.customerPhone}` : ""),
+                                h("div", { style: { fontSize: "0.8rem", color: "#4f46e5", fontWeight: 700 } }, `Order ID: ${order.id}`)
+                              ),
+                              h("span", { className: `sh-status-badge ${String(order.status || "").toLowerCase().includes("pending") ? "sh-status-pending" : "sh-status-confirmed"}` }, order.status)
                             ),
-                            h("div", { style: { fontSize: "0.82rem", marginBottom: "6px" } }, (order.items || []).map((it) => `${it.qty}x ${it.title}`).join(", ")),
+                            h("div", { style: { fontSize: "0.82rem", marginBottom: "6px" } }, h("strong", null, "Items: "), (order.items || []).map((it) => `${it.qty}x ${it.title}`).join(", ")),
+                            assignedIds.length > 0 &&
+                              h("div", { style: { fontSize: "0.78rem", fontWeight: 700, color: "#4f46e5", marginBottom: "6px" } }, `Unique ID(s): ${assignedIds.join(", ")}`),
                             h(
                               "div",
                               { style: { fontSize: "0.78rem", color: "#373052", marginBottom: "8px", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" } },
-                              h("span", null, h("strong", null, "Address: "), order.shippingTo),
+                              h("span", null, h("strong", null, "Address: "), order.shippingTo, " • ", formatDateTime(order.createdAt || order.date)),
                               h(
                                 "a",
                                 {
@@ -599,17 +607,25 @@
                           })
                           .map((order) => {
                           const assignedIds = (orderItemsMap[order.id] || []).flatMap((ri) => (Array.isArray(ri.garage_ids) ? ri.garage_ids : []));
+                          const customerName = String(order.shippingTo || "").split(",")[0].trim() || "Customer";
                           return h(
                             "div",
                             { key: order.id, style: { border: "1px solid #e6e3ef", borderRadius: "12px", padding: "14px", background: "#fff" } },
                             h(
                               "div",
                               { style: { display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "6px" } },
-                              h("div", null, h("strong", null, order.id), " • ", h("span", { style: { fontSize: "0.8rem", color: "#6b677e" } }, formatDateTime(order.createdAt || order.date))),
+                              h(
+                                "div",
+                                null,
+                                h("div", { style: { fontWeight: 800, fontSize: "0.95rem", color: "#18122b" } }, customerName, order.customerPhone ? ` • 📞 ${order.customerPhone}` : ""),
+                                h("div", { style: { fontSize: "0.8rem", color: "#4f46e5", fontWeight: 700 } }, `Order ID: ${order.id} • ${formatDateTime(order.createdAt || order.date)}`)
+                              ),
                               h("div", { style: { display: "flex", gap: "8px", alignItems: "center" } }, h("span", { className: "sh-status-badge sh-status-confirmed" }, order.status), h("strong", null, `₹${Number(order.total || 0).toLocaleString("en-IN")}`))
                             ),
-                            h("div", { style: { fontSize: "0.82rem", color: "#373052", marginBottom: "4px" } }, h("strong", null, "Customer: "), order.shippingTo, order.customerPhone ? ` • Phone: ${order.customerPhone}` : ""),
-                            h("div", { style: { fontSize: "0.82rem", marginBottom: "8px" } }, h("strong", null, "Items: "), (order.items || []).map((it) => `${it.qty}x ${it.title}`).join(", ")),
+                            h("div", { style: { fontSize: "0.82rem", marginBottom: "4px" } }, h("strong", null, "Items: "), (order.items || []).map((it) => `${it.qty}x ${it.title}`).join(", ")),
+                            assignedIds.length > 0 &&
+                              h("div", { style: { fontSize: "0.78rem", fontWeight: 700, color: "#4f46e5", marginBottom: "6px" } }, `Unique ID(s): ${assignedIds.join(", ")}`),
+                            h("div", { style: { fontSize: "0.78rem", color: "#6b677e", marginBottom: "8px" } }, h("strong", null, "Address: "), order.shippingTo),
                             assignedIds.length > 0 &&
                               h(
                                 "div",

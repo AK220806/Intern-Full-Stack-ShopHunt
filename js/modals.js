@@ -1609,7 +1609,7 @@
                           );
                         }),
 
-                        // Delivery OTP (ONLY shown when Out for Delivery and OTP exists)
+                        // Delivery OTP (ONLY shown to customer when Out for Delivery; erased once matched)
                         isOutForDelivery &&
                           order.deliveryOtp &&
                           h(
@@ -1625,40 +1625,16 @@
                             },
                             h(
                               "div",
-                              { style: { display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "8px", alignItems: "center", marginBottom: "8px" } },
-                              h("div", { style: { color: "#9d174d", fontWeight: 800, fontSize: "0.92rem" } }, h(TruckIcon, { size: 15 }), ` Delivery OTP: ${order.deliveryOtp}`),
+                              { style: { display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "8px", alignItems: "center" } },
+                              h("div", { style: { color: "#9d174d", fontWeight: 800, fontSize: "0.96rem" } }, h(TruckIcon, { size: 15 }), ` Delivery OTP: ${order.deliveryOtp}`),
                               order.otpExpiresAt &&
                                 h("span", { style: { fontSize: "0.74rem", color: "#831843" } }, `Expires: ${new Date(order.otpExpiresAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}`)
                             ),
-                            order.otpVerifiedByCustomer
-                              ? h("div", { style: { fontSize: "0.8rem", color: "#059669", fontWeight: 700 } }, h(CheckCircleIcon, { size: 14 }), " You confirmed delivery! Waiting for delivery partner verification.")
-                              : h(
-                                  "div",
-                                  { style: { display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" } },
-                                  h("input", {
-                                    className: "form-input",
-                                    style: { width: "160px" },
-                                    placeholder: "Enter OTP to confirm",
-                                    value: otpInputs[order.id] || "",
-                                    onChange: (e) => setOtpInputs((prev) => ({ ...prev, [order.id]: e.target.value.replace(/\D/g, "").slice(0, 6) }))
-                                  }),
-                                  h(
-                                    "button",
-                                    {
-                                      type: "button",
-                                      className: "btn-primary-cta",
-                                      style: { width: "auto", background: "#db2777" },
-                                      onClick: () => handleCustomerConfirm(order)
-                                    },
-                                    "Confirm Delivery (Customer)"
-                                  )
-                                ),
-                            msg &&
-                              h(
-                                "div",
-                                { style: { marginTop: "6px", fontSize: "0.78rem", fontWeight: 600, color: msg.err ? "#dc2626" : "#059669" } },
-                                msg.text
-                              )
+                            h(
+                              "div",
+                              { style: { fontSize: "0.78rem", color: "#831843", marginTop: "4px", fontWeight: 600 } },
+                              "Share this OTP with your delivery partner at your doorstep to complete delivery."
+                            )
                           ),
 
                         // Delivery Rating & Feedback (ONLY after Delivered, 1 per order)
@@ -1807,80 +1783,88 @@
     else if (st.includes("processing")) currentIdx = 2;
 
     return h(
-      "div",
-      { className: "backdrop", onClick: onClose, role: "dialog", "aria-modal": "true" },
+      "section",
+      { className: "section-card", style: { marginTop: "14px" } },
       h(
         "div",
-        { className: "modal-card compact", style: { width: "min(620px, 100%)" }, onClick: (e) => e.stopPropagation() },
+        { className: "section-header", style: { flexWrap: "wrap", gap: "10px", marginBottom: "16px" } },
         h(
           "div",
-          { className: "modal-header" },
-          h("h2", null, h(TruckIcon, { size: 18 }), ` Track Order • ${order.id}`),
-          h("button", { className: "icon-close-btn dark", onClick: onClose }, h(CloseIcon, { size: 18 }))
+          null,
+          h("h1", { className: "section-title", style: { margin: 0, fontSize: "1.35rem", display: "flex", alignItems: "center", gap: "8px" } }, h(TruckIcon, { size: 20 }), `Track Order • ${order.id}`),
+          h("div", { style: { fontSize: "0.82rem", color: "#6b677e", marginTop: "2px" } }, "Live Amazon-style order progress timeline.")
         ),
         h(
           "div",
-          { className: "modal-body" },
-          h(
-            "div",
-            { style: { background: "#faf9fd", border: "1px solid #e6e3ef", borderRadius: "12px", padding: "12px", marginBottom: "16px", fontSize: "0.82rem" } },
-            h("div", null, h("strong", null, "Current Status: "), order.status),
-            order.district && h("div", null, h("strong", null, "Assigned Garage: "), `${order.district} (${order.assignedGarageId || "Hub"})`),
-            order.deliveredBy && h("div", null, h("strong", null, "Delivery Partner: "), order.deliveredBy),
-            h("div", null, h("strong", null, "Destination: "), order.shippingTo)
-          ),
+          { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
+          onRefreshOrder && h("button", { className: "btn-secondary", onClick: onRefreshOrder }, "Refresh Status"),
+          h("button", { className: "btn-primary-cta", style: { width: "auto" }, onClick: onClose }, "← Back to My Orders")
+        )
+      ),
+      h(
+        "div",
+        null,
+        h(
+          "div",
+          { style: { background: "#faf9fd", border: "1px solid #e6e3ef", borderRadius: "12px", padding: "14px 16px", marginBottom: "18px", fontSize: "0.85rem", display: "flex", flexDirection: "column", gap: "4px" } },
+          h("div", null, h("strong", null, "Current Status: "), order.status),
+          order.district && h("div", null, h("strong", null, "Assigned Garage: "), `${order.district} (${order.assignedGarageId || "Hub"})`),
+          order.deliveredBy && h("div", null, h("strong", null, "Delivery Partner: "), order.deliveredBy),
+          order.status === "Out for Delivery" && order.deliveryOtp &&
+            h("div", { style: { marginTop: "4px", color: "#9d174d", fontWeight: 800 } }, `Delivery OTP: ${order.deliveryOtp}`),
+          h("div", null, h("strong", null, "Destination: "), order.shippingTo)
+        ),
 
-          isCancelled
-            ? h(
-                "div",
-                { style: { background: "#fef2f2", border: "1px solid #fecaca", borderRadius: "12px", padding: "14px", color: "#dc2626", fontWeight: 700 } },
-                "Order Cancelled — If the product was collected from the garage, it is scheduled for return IN to the district garage."
-              )
-            : h(
-                "div",
-                { style: { display: "flex", flexDirection: "column", gap: "12px" } },
-                stages.map((stage, idx) => {
-                  const done = idx <= currentIdx || Boolean(historyMap[stage]);
-                  const info = historyMap[stage];
-                  return h(
+        isCancelled
+          ? h(
+              "div",
+              { style: { background: "#fef2f2", border: "1px solid #fecaca", borderRadius: "12px", padding: "14px", color: "#dc2626", fontWeight: 700 } },
+              "Order Cancelled — If the product was collected from the garage, it is scheduled for return IN to the district garage."
+            )
+          : h(
+              "div",
+              { style: { display: "flex", flexDirection: "column", gap: "14px" } },
+              stages.map((stage, idx) => {
+                const done = idx <= currentIdx || Boolean(historyMap[stage]);
+                const info = historyMap[stage];
+                return h(
+                  "div",
+                  {
+                    key: stage,
+                    style: {
+                      display: "flex",
+                      alignItems: "flex-start",
+                      gap: "12px",
+                      opacity: done ? 1 : 0.45
+                    }
+                  },
+                  h(
                     "div",
                     {
-                      key: stage,
                       style: {
+                        width: "26px",
+                        height: "26px",
+                        borderRadius: "50%",
+                        background: done ? "#059669" : "#e5e7eb",
+                        color: "#fff",
                         display: "flex",
-                        alignItems: "flex-start",
-                        gap: "12px",
-                        opacity: done ? 1 : 0.45
+                        alignItems: "center",
+                        justifyContent: "center",
+                        flexShrink: 0,
+                        marginTop: "2px"
                       }
                     },
-                    h(
-                      "div",
-                      {
-                        style: {
-                          width: "24px",
-                          height: "24px",
-                          borderRadius: "50%",
-                          background: done ? "#059669" : "#e5e7eb",
-                          color: "#fff",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          flexShrink: 0,
-                          marginTop: "2px"
-                        }
-                      },
-                      done ? h(CheckCircleIcon, { size: 14 }) : h("span", { style: { fontSize: "0.72rem", fontWeight: 700, color: "#6b7280" } }, idx + 1)
-                    ),
-                    h(
-                      "div",
-                      null,
-                      h("div", { style: { fontWeight: 700, fontSize: "0.88rem", color: done ? "#111827" : "#6b7280" } }, stage),
-                      info && info.time && h("div", { style: { fontSize: "0.75rem", color: "#6b677e" } }, `${new Date(info.time).toLocaleString("en-IN")}${info.note ? ` — ${info.note}` : ""}`)
-                    )
-                  );
-                })
-              )
-        )
+                    done ? h(CheckCircleIcon, { size: 14 }) : h("span", { style: { fontSize: "0.72rem", fontWeight: 700, color: "#6b7280" } }, idx + 1)
+                  ),
+                  h(
+                    "div",
+                    null,
+                    h("div", { style: { fontWeight: 700, fontSize: "0.92rem", color: done ? "#111827" : "#6b7280" } }, stage),
+                    info && info.time && h("div", { style: { fontSize: "0.76rem", color: "#6b677e" } }, `${new Date(info.time).toLocaleString("en-IN")}${info.note ? ` — ${info.note}` : ""}`)
+                  )
+                );
+              })
+            )
       )
     );
   }
